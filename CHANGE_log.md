@@ -1,5 +1,16 @@
 # 更新日志
 
+## 1.8.5-skills-sh - 2026-12-03
+
+- 同步母版 `1.8.5`：**深度搜索全面切换 V2**（深度搜索 v3 接口本产品不再调用，`deep_query.py` 端点改为 `open-api/maas/deep-search/v1/search-pretty-result`）。
+- 统计口径改造：V2 的 `data.检索文章` 为官方最终材料（已含 `common_articles`），`deep_convert.py` 改为**只读该字段**，不再自行拼接 searches + common（旧口径会重复计入）。
+- 新增 V2 内部材料的分组反查（`文章Id → 源网址 → 标题`），保证知识专库分组 tab 可用；处理 `检索文章` 内同 URL 重复（同一文章在多子查询被提取属官方设计）。
+- 请求默认带 `dataAuthority=true`，材料返回中文「数据权威性」标注，供来源等级判断。
+- 错误码补 V2 新增：`40401`（服务未启用）、`42201`（参数组合非法）判为禁止重试；`504` 增加「结果未知、不自动重放」话术。
+- 超时默认 600 → **660 秒**；`--area` 语义改为映射 V2 `service_area`（SKILL 维持「一律不传」）。
+- 测试新增 `test_deep_v2.py`（12 项，V2 转换口径专项）；全量 **321 项**。
+- 渠道化沿用既有规则：skills.sh注册渠道码 `8C8D411C-6A46-4E99-887D-87D9A1329930`，slug `dknowc-trusted-search-skills-sh`，attribution channel `skills-sh`；脚本层 skillhub 清零；内核 5 脚本与上游 1.0.3 逐字节一致。
+
 
 ## 1.8.4-skills-sh - 2026-12-02
 

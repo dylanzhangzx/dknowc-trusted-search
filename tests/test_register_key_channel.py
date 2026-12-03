@@ -25,6 +25,7 @@ PHONE_MASKED = PHONE[:3] + "****" + PHONE[-4:]
 
 passed = 0
 failed = 0
+skipped = 0
 
 
 def check(name, cond, detail=""):
@@ -84,6 +85,7 @@ def run_challenge(cfg: Path, base: str, extra=None):
 
 
 def main() -> int:
+    global skipped
     if not NODE:
         print("跳过：未找到 node")
         return 0
@@ -134,12 +136,19 @@ def main() -> int:
     check("register 复用发码会话", "regSessionFor(String(payload.phone))" in src)
     check("注册成功清除会话", "if (ok) clearRegSessionState();" in src)
     check("会话清除不删除文件", "unlinkSync(regKeyStatePath" not in src)
-    checker = CHECKER.read_text(encoding="utf-8")
-    check("发布检查已登记注册通行码",
-          "REGISTRATION_KEY_ALLOWED" in checker and "So3EdPDJMf7z0MmH1zfvm6VDEQpR2EIRRsqqtnl866MrpVPl-Sj--g" in checker)
-    check("未登记长随机串会被拦", "OPAQUE_TOKEN_PATTERN" in checker)
+    # 1.8.5（审核条件整改）：check_release.py 为仓库侧工具、不随包分发，
+    # 缺失时这两项登记校验跳过，保证套件在「干净包内容」环境下可复现。
+    if CHECKER.is_file():
+        checker = CHECKER.read_text(encoding="utf-8")
+        check("发布检查已登记注册通行码",
+              "REGISTRATION_KEY_ALLOWED" in checker and "So3EdPDJMf7z0MmH1zfvm6VDEQpR2EIRRsqqtnl866MrpVPl-Sj--g" in checker)
+        check("未登记长随机串会被拦", "OPAQUE_TOKEN_PATTERN" in checker)
+    else:
+        skipped += 2
+        print("  skip 发布检查登记校验（仓库侧工具不随包分发）")
 
-    print(f"\n结果：{passed} 通过，{failed} 失败")
+    tail = f"（跳过 {skipped} 项）" if skipped else ""
+    print(f"\n结果：{passed} 通过，{failed} 失败{tail}")
     return 0 if failed == 0 else 1
 
 

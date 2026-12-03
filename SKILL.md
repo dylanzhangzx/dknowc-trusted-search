@@ -7,7 +7,7 @@ description: "当用户需要可信搜索、权威材料检索、政策法规/�
 description_zh: "深知可信搜索（法律、政策、标准）是由北京彩智科技有限公司旗下“深知可信智能”提供的可信搜索与权威材料检索 Skill，面向政策法规、政务办事依据、税务社保、公积金、企业补贴、资质证照、行业标准、公共服务、合规义务、政策调研、城市政策对比和企业投资/技改/税惠材料核验等工作场景。检索按问题复杂度分级：单对象/单地域的枚举与单点事实用可信搜索，≥2 个对象/地域需对比并列或跨地域跨层级聚合、或用户明确表达深度意图时才用深度搜索，用户明确要求时总是调用深度搜索；输出带权威来源、知识专库、可点击溯源的单文件 HTML 产出物。"
 description_en: "dknowc trusted search is a trusted search and authoritative-source retrieval Skill provided by dknowc Trusted Intelligence under Beijing Caizhi Technology Co., Ltd. It supports policy, regulation, government-service evidence, standards, compliance, subsidy, tax-benefit and policy research tasks. Retrieval is tiered by question complexity: single-object or single-region questions (including enumerations such as “what policies exist”) use trusted search, while deep search is used only for two or more objects/regions being compared or aggregated across regions and levels, or on explicit user request. Delivers a direct answer and a single-file HTML deliverable with three switchable pages (body without markers, provenance verification report, knowledge library), with Markdown and PDF export."
 category: "office-efficiency"
-version: "1.8.4"
+version: "1.8.5"
 author: 彩智科技
 permissions:
   network:
@@ -377,6 +377,7 @@ python3 {baseDir}/scripts/render_gate.py "$RUN/input.json" --run "$RUN" \
 - **配置**：`config/trace_report.config.json`（品牌/通道/自检标签/图表/域内核验）。调整报告样式或核验口径时，由上游统一改版、本产品按版本适配，不在本包内改渲染代码。
 - **严格单输入**：渲染器只认 `materials` 通用 JSON；检索/merge 产物一律先经 `build_trace_input.py` 转换（内部调用上游入口并补充本产品字段语义）。
 - **退出码**（1.8.4 起内核 1.0.3 细分，不再一律 `1`）：`0` 成功（且输出含 `[GATE-PASS]`，判据见「命令约定（跨平台）」）；`2` 输入、参数或路径错误（含 `--stage` 传未登记值）；`10` 角标绑不上（正文来源非空但无有效角标/指向不存在的材料）；`11` 正文依据缺摘录或不可引用；`12` AI 验收有显式 `fail`；`13` AI 验收声明"通过"但证据不可回查（含 `evidence_empty`/`no_checkable`/`unknown_material_id`）；`14` 域内核验失败或指纹失效；`15` **AI 验收未执行或不完整**（自检整份缺失 / 缺项 / 某项写成散文）。`1` 仅兼容保留、正常不再出现。编排脚本可据码直接分支，不必再匹配中文串。
+- **自检齐全硬闸（1.8.4 新增，最容易撞的一条）**：内核 `agent_track.require_complete` 默认 `true`——**配置了几项自检就必须交几项**，缺任一项即 `exit 15`、不出报告。`pending`（待人工复核）算已执行、不拦；`fail` 仍按 `exit 12` 否决。核验面板分母固定为**配置项数**（如 `3/5`），不再是已提交数。自检某项判不了时写 `pending` + 理由，**不要省略该项**。
 - **调用方式**：用普通 `python3` 调用，不要加 `-I`（隔离模式会移除脚本目录导致同目录导入失败）。
 
 ## 深度搜索调用
@@ -396,8 +397,13 @@ python3 {baseDir}/scripts/render_gate.py "$RUN/input.json" --run "$RUN" \
   --config "{baseDir}/config/trace_report.config.json"
 ```
 
-深度搜索 v3 原始产物必须先经 `scripts/deep_convert.py` 转成与可信搜索同构的通用形态（摊平子查询+公共文章、打 检索通道=深知深度搜索 标记），再进 merge/入口/渲染——接口适配收敛在转换层，深度搜索接口若调整只改该文件（1.5.1 起 merge 只处理通用形态，直接传 v3 原始产物会被拒绝并提示）。
-默认不传 `queryId`；深度搜索接口（deep-query/v3）为非流式一次性返回，返回体含 `traceId` 用于链路追踪。**`--area` 一律不传**（与「检索执行规则」一致）——服务端会从 query 中的地域概念自动拆分并分组返回；把对象写进 query 即可，传 `--area` 反而会额外分片、拖慢请求。
+深度搜索原始产物必须先经 `scripts/deep_convert.py` 转成与可信搜索同构的通用形态（摊平子查询+公共文章、打 检索通道=深知深度搜索 标记），再进 merge/入口/渲染——接口适配收敛在转换层，深度搜索接口若调整只改该文件（1.5.1 起 merge 只处理通用形态，直接传原始产物会被拒绝并提示）。
+
+**1.8.5 起使用「深度搜索 V2」**（v3 接口本产品不再调用）。V2 返回的 `data.检索文章` 是**官方最终材料**，已包含 `common_articles`——**统计材料只读这个字段，不得与 `searches` / `common_articles` 相加**（会重复计数）。`searches` / `common_articles` 仅用于展示检索分组过程。V2 执行「规划 → 检索 → 反思 → 按需补检/查证 → 合并」，会自主生成补充子查询，实测材料召回显著高于 v3。
+- 请求默认带 `dataAuthority=true`，材料携带中文「数据权威性」（权威/非权威）标注，供来源等级判断参考。
+- `warnings` 非空表示降级成功（部分附加资料无法唯一关联被跳过），属正常返回，不必重试。
+- 单次通常 10–90 秒，超时默认 660 秒；**接口未承诺幂等，超时或失败不要自动重放**（可能重复计费）。
+默认不传 `--query-id`（对应 V2 的 `traceId`，省略时服务端自动生成）；深度搜索 V2 为非流式一次性返回，返回体含 `traceId` 与 `stopReason` 用于链路追踪。**`--area` 一律不传**（与「检索执行规则」一致）——V2 会从 query 中的地域概念自动识别并生成子查询；把对象写进 query 即可。注意 V2 的 `areas` 是「只补空地域」的兜底字段，与固定地域参数同时传且不一致会被拒绝（42201），故 `--area` 只在确需锁定检索地域时使用（映射到 `service_area`）。
 
 深度搜索的调用由「检索执行规则」的复杂度分级决定：简单问题且用户未明确要求时不主动调用，先完成可信搜索版答案和产出物交付；**复杂问题按分级自动走 `deep_query.py` 深度搜索优先**，已走深度搜索的默认不再邀约升级；用户明确要求深度搜索时直接调用（先提示耗时）。
 
@@ -447,12 +453,13 @@ skills.sh Public 版 API Key 统一且只通过 `DKNOWC_API_KEY` 提供；读取
 
 深度搜索配置：
 
-- 接口地址：默认 `https://open.dknowc.cn/api/services/deep-query/v3`（非流式，一次 POST 返回完整 JSON）；可通过 `--endpoint`、`DKNOWC_KNOW_DEEP_QUERY_ENDPOINT` 或 `DKNOWC_DEEP_QUERY_ENDPOINT` 覆盖。
-- 请求体字段为 `query`（v3 起，不再使用 v2 的 `question`）；`areas` 支持一次传多个地域，服务端按地域拆分子查询；返回 `data.searches`（子查询分组材料）、`data.common_articles`（公共文章）与 `traceId`。
+- 接口地址：默认 `https://open.dknowc.cn/open-api/maas/deep-search/v1/search-pretty-result`（**深度搜索 V2**，非流式，一次 POST 返回完整 JSON）；可通过 `--endpoint`、`DKNOWC_KNOW_DEEP_QUERY_ENDPOINT` 或 `DKNOWC_DEEP_QUERY_ENDPOINT` 覆盖。
+- 计费：V2 按次计量，**成功空结果同样计费**；已判定失败的调用不计量。
+- 请求体字段为 `query`（用户问题原文，对象/地域直接写进去）；V2 会从 query 识别地域并自主生成若干子查询。返回 `data.检索文章`（**最终材料，已含 common_articles**）、`data.searches`（各子查询过程）、`data.common_articles`、`data.policyFiles`、`data.warnings`、`traceId`、`stopReason`。
 - API Key：优先环境变量 `DKNOWC_API_KEY`，缺失时脚本自动兜底读 `~/.config/dknowc/api_key`。
-- `area`：默认留空；单地域聚焦优先，明确多地域对比时可用逗号分隔一次传入。
-- `query_id`：默认不传；返回侧以 `traceId` 做链路追踪。接口偶发 `code=500 转发失败`（服务端问题），提示用户稍后重试或调整问题表述。
-- `timeout`：默认 `600` 秒（与链路 10 分钟上限对齐；单地域通常一分钟量级，重题可达数分钟）。
+- `area`：默认留空（由模型从 query 识别）；确需锁定检索地域时传（映射 V2 的 `service_area`，仅支持一个地域）。
+- `query_id`：默认不传（映射 V2 的 `traceId`）。接口偶发 `code=500 转发失败`（服务端问题），提示用户稍后重试或调整问题表述；`code=40401`（服务未启用）与 `code=42201`（参数组合非法）属配置/参数问题，**不得重试**。
+- `timeout`：默认 `660` 秒（V2 文档建议 ≥660；单次通常 10–90 秒）。**超时按「结果未知」处理，保留 traceId，不自动重放。**
 
 ## 检索接口报错处理
 

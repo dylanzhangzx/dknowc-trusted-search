@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""发布检查：产品身份与版本三件套（防止 SKILL.md/CHANGE_log 被其他产品文件覆盖）。"""
+"""发布检查：产品身份与版本三件套（防止 SKILL.md/CHANGE_log 被其他产品文件覆盖）。
+
+1.8.5（审核条件整改）：`check_release.py` 是仓库侧工具、**不随包分发**。本测试依赖它，
+在「干净包内容」环境下原会 ImportError 中断（且退出码仍为 0，属静默跳过）。
+现改为：该模块不可用时**整体跳过并明确报出**，非 0 退出改为按跳过处理但打印说明，
+使套件在两种环境下都能稳定复现。
+"""
 
 import sys
 import tempfile
@@ -8,10 +14,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import check_release as cr  # noqa: E402
+try:
+    import check_release as cr  # noqa: E402
+    HAS_CHECKER = True
+except ImportError:  # 仓库侧工具不随包分发
+    cr = None
+    HAS_CHECKER = False
 
 passed = 0
 failed = 0
+skipped = 0
 
 
 def check(name, cond, detail=""):
@@ -42,6 +54,12 @@ def make_root(skill_text, changelog_text=""):
 
 
 def main():
+    if not HAS_CHECKER:
+        # 仓库侧工具不随包分发：本文件所有用例都以 check_release 为被测对象，整体跳过。
+        print("  skip 全部用例（check_release.py 为仓库侧工具，不随包分发）")
+        print("\n结果：0 通过，0 失败（跳过 1 项）")
+        return 0
+
     # 1. 正常身份 + 版本条目
     good = make_root(
         '---\nname: 深知可信搜索（法律、政策、标准）\nversion: "1.8.1"\n---\n\n正文',
