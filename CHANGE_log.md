@@ -1,5 +1,15 @@
 # 更新日志
 
+
+## 1.8.4-skills-sh - 2026-12-02
+
+- 同步母版 `1.8.4`：渲染内核 1.0.2 → **1.0.3**（内核 5 脚本与上游「溯源核验报告生成器」1.0.3 逐字节一致；1.0.2→1.0.3 间仅 `render_trace_html.py` 有变更 +344/−80，其余 4 个内核未变）。本版为纯内核继承，无产品功能改动。
+- 继承的行为变更：① 自检齐全硬闸（`agent_track.require_complete` 默认开，缺项/整份缺失/散文 → `exit 15` 不出报告，`pending` 不拦）；② 引用识别按材料集合（`citation_strict_ids` 默认开，`依据[12]` 类写法按正文保留）；③ 证据 `[n]` 必须命中材料集合（`exit 13`，原因码 `evidence_empty`/`no_checkable`/`unknown_material_id`）；④ 退出码细分 10–15，不再一律 `exit 1`。
+- 同时继承的解析修复：表格转义竖线、标题角标不计数、`一、` 开头不再误升格为标题、研究资料统计不再假 0、Markdown 引用块剥前缀、跑测试不再留 `scripts/__pycache__`。
+- SKILL 同步：内核版本引用改 1.0.3；退出码表改 10–15 新语义 + 新增「自检齐全硬闸」说明；闸门清单移除不入包的 `check_release.py`（母版 1.8.3 复审观察②同步关闭）。
+- config 未改（沿用默认：五项齐全、严格引用、白名单 `replace` 模式）。
+- 渠道化沿用既有规则：skills.sh注册渠道码 `8C8D411C-6A46-4E99-887D-87D9A1329930`，slug `dknowc-trusted-search-skills-sh`，attribution channel `skills-sh`；脚本层 skillhub 清零；内核 5 脚本与上游逐字节一致。
+
 ## 1.8.3-skills-sh - 2026-11-27
 
 - 同步母版 `1.8.3`：新增 `scripts/render_gate.py` 渲染闸门包装（内核保持上游 1.0.2 逐字节，`[GATE-PASS]` 由包装输出）；SKILL 渲染命令统一改走 `render_gate.py`；config 吸收 `official_host_allow`；新增「命令约定（跨平台）」节与闸门退出码口径。

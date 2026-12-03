@@ -46,6 +46,11 @@ def main():
     payload = {"materials": bt.enrich_materials(
         [bri.map_merged_article(a) for a in articles], articles)}
     answer = "职工连续工作1年以上的享受年休假[1]，工资照发[2]。"
+    # 1.0.3：内核要求自检五项齐全才出报告；本用例只验渲染形态，补一份齐全自检。
+    payload["selfCheck"] = {
+        k: {"verdict": "pass", "basis": "夹具补齐", "evidence": ["[1] 职工带薪年休假条例正文"]}
+        for k in ("fact_basis", "binding", "consistency", "freshness", "no_gap")
+    }
     html = rt.render_html(payload, "测试报告", answer_override=answer)
 
     check("正文角标是可点击引用链接", 'class="cite-link"' in html and 'data-cite="1"' in html)
