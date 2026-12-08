@@ -158,10 +158,21 @@ def main():
     print("== 官方外部信源 ==")
     check("官方-政府域名", R.is_official_external("https://zjj.sz.gov.cn/a.html"))
     check("官方-香港法定机构", R.is_official_external("https://www.mpfa.org.hk/tc/", "积金局"))
-    # 1.8.2 实测：MPF 题里发布机构占位为"公开网站"，积金局官网整页被判非官方 → 补域名白名单
-    check("官方-法定机构自有域名（发布机构占位）",
+    # 1.0.5（有意行为修正）：内核删除内置的香港法定机构默认域名与属地专名正则，
+    #   默认（白名单为空）下非 gov 的机构自有域名、属地专名机构名不再自动判官方；
+    #   需要该能力的产品在 config 里显式配 official_host_allow / official_org_allow（机制仍在，只是不预置默认值）。
+    check("默认-法定机构自有域名不判官方（1.0.5 行为修正）",
+          not R.is_official_external("https://mpfa.org.hk/mpf-system/mandatory-contributions", "公开网站", "強制性供款 - 僱員（積金局）"))
+    R.apply_config({"official_host_allow": ["mpfa.org.hk"]})
+    check("配置域名白名单后-法定机构自有域名判官方",
           R.is_official_external("https://mpfa.org.hk/mpf-system/mandatory-contributions", "公开网站", "強制性供款 - 僱員（積金局）"))
-    check("官方-机构名带括号", R.is_official_external("https://example.com/a", "", "強制性供款（積金局）"))
+    R.apply_config(None)
+    check("默认-属地专名机构名不判官方（1.0.5 行为修正）",
+          not R.is_official_external("https://example.com/a", "", "強制性供款（積金局）"))
+    R.apply_config({"official_org_allow": ["積金局"]})
+    check("配置机构名白名单后-机构名带括号判官方",
+          R.is_official_external("https://example.com/a", "", "強制性供款（積金局）"))
+    R.apply_config(None)
     check("非官方-媒体转述积金局", not R.is_official_external(
         "https://finance.mingpao.com/fin/instantf/20260308/x", "公开网站",
         "積金局：持份者團體普遍認同上調MPF供款入息上下限（明報財經）"))

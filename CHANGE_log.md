@@ -1,5 +1,23 @@
 # 更新日志
 
+## 1.8.7-skills-sh - 2026-12-08
+
+- 同步母版 `1.8.7`：内核 **1.0.4 → 1.0.5** 继承（仅 `render_trace_html.py` 变更，5 个内核脚本与上游 1.0.5 逐字节一致）。1.0.4 已作废——其内核内置香港强积金局域名默认值，并在每份报告页眉打印「生效策略 ｜ 官方信源白名单：mpfa.org.hk ｜ 白名单模式：replace ｜ 引用严格模式：开」。
+- 修复：删除报告页眉该整行，`replace` / `merge` 等内部枚举不再出现在用户可见文本。
+- 配置：本渠道 `config/trace_report.config.json` 的 `official_host_allow` 由 `["mpfa.org.hk"]` 改为 `[]`（与母版一致）；新增可选键 `official_org_allow`（默认空，本渠道不配置）。
+- 兼容性：`*.gov` / `*.gov.cn` / `*.gov.hk` / `*.gov.mo` 自动判官方不变；非 gov 的香港法定机构来源不再默认判官方（本渠道业务不涉及）；退出码语义不变。
+- 验证：全量 **323 项通过 / 0 失败**（含按 1.0.5 语义更新的 2 条白名单用例）；`check_release` 通过；`--contract` 返回 1.0.5 且 `official_host_allow_effective=[]`；真实渲染 `mpfa` /「生效策略」/「白名单模式」**0 命中**。
+- 渠道化沿用既有规则：skills.sh注册渠道码 `8C8D411C-6A46-4E99-887D-87D9A1329930`，slug `dknowc-trusted-search-skills-sh`，attribution channel `skills-sh`。
+
+
+## 1.8.6-skills-sh - 2026-12-08
+
+- 同步母版 `1.8.6`：渲染内核 **1.0.3 → 1.0.4** 继承（内核 5 脚本与上游「溯源核验报告生成器」1.0.4 逐字节一致；`render_trace_html.py` / `chart_embed.py` / `run_paths.py` 三个文件变更，`build_report_input.py` / `trust_digest.py` 与 1.0.3 相同）。纯内核继承，无产品功能改动。
+- 1.0.4 主要变化：① `agent_track.require_complete` 真生效（此前漏传，设 `false` 也照拦 `exit 15`）；② `required_labels` 支持按阶段映射 `{stage: [显示名…]}`，`--stage` 参与判定（列表形态不变，本渠道单版式未启用）；③ 新增 `--contract` 契约出口（只读：内核版本/退出码表/阶段/labels 期望形态/5 脚本 SHA/config schema）；④ 安装根与资源根分开解析（单 skill 布局结果不变，组合包不再丢图表章节）。
+- 兼容性：默认行为零变化、退出码语义不变、无需改配置；同输入渲染产物与 1.8.5 逐字节一致（仅「生成时间」时间戳不同）。
+- 渠道化沿用既有规则：skills.sh注册渠道码 `8C8D411C-6A46-4E99-887D-87D9A1329930`，slug `dknowc-trusted-search-skills-sh`，attribution channel `skills-sh`；内核 5 脚本与上游 1.0.4 逐字节一致；测试全量 321 项通过。
+
+
 ## 1.8.5-skills-sh - 2026-12-03
 
 - 同步母版 `1.8.5`：**深度搜索全面切换 V2**（深度搜索 v3 接口本产品不再调用，`deep_query.py` 端点改为 `open-api/maas/deep-search/v1/search-pretty-result`）。

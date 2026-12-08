@@ -7,7 +7,7 @@ description: "当用户需要可信搜索、权威材料检索、政策法规/�
 description_zh: "深知可信搜索（法律、政策、标准）是由北京彩智科技有限公司旗下“深知可信智能”提供的可信搜索与权威材料检索 Skill，面向政策法规、政务办事依据、税务社保、公积金、企业补贴、资质证照、行业标准、公共服务、合规义务、政策调研、城市政策对比和企业投资/技改/税惠材料核验等工作场景。检索按问题复杂度分级：单对象/单地域的枚举与单点事实用可信搜索，≥2 个对象/地域需对比并列或跨地域跨层级聚合、或用户明确表达深度意图时才用深度搜索，用户明确要求时总是调用深度搜索；输出带权威来源、知识专库、可点击溯源的单文件 HTML 产出物。"
 description_en: "dknowc trusted search is a trusted search and authoritative-source retrieval Skill provided by dknowc Trusted Intelligence under Beijing Caizhi Technology Co., Ltd. It supports policy, regulation, government-service evidence, standards, compliance, subsidy, tax-benefit and policy research tasks. Retrieval is tiered by question complexity: single-object or single-region questions (including enumerations such as “what policies exist”) use trusted search, while deep search is used only for two or more objects/regions being compared or aggregated across regions and levels, or on explicit user request. Delivers a direct answer and a single-file HTML deliverable with three switchable pages (body without markers, provenance verification report, knowledge library), with Markdown and PDF export."
 category: "office-efficiency"
-version: "1.8.5"
+version: "1.8.7"
 author: 彩智科技
 permissions:
   network:
@@ -373,7 +373,7 @@ python3 {baseDir}/scripts/render_gate.py "$RUN/input.json" --run "$RUN" \
 
 报告渲染能力内置自「溯源核验报告生成器」1.0.1（上游单源），随本包物理分发，用户无需另装：
 
-- **脚本**：`scripts/render_trace_html.py`（渲染内核，与上游「溯源核验报告生成器」1.0.3 **逐字节一致**）、`scripts/build_report_input.py`（上游通用入口，原样）、`scripts/render_gate.py`（渲染闸门包装：内核保持上游原样，核验通过后的 `[GATE-PASS]` 标记由本包装输出）、`scripts/build_trace_input.py`（本产品入口包装：补来源展示口径、未引用标记与 `agentCheck` 别名透传）、`scripts/trust_digest.py`、`scripts/chart_embed.py`、`scripts/run_paths.py`（均与上游 1.0.3 逐字节一致）。
+- **脚本**：`scripts/render_trace_html.py`（渲染内核，与上游「溯源核验报告生成器」1.0.5 **逐字节一致**）、`scripts/build_report_input.py`（上游通用入口，原样）、`scripts/render_gate.py`（渲染闸门包装：内核保持上游原样，核验通过后的 `[GATE-PASS]` 标记由本包装输出）、`scripts/build_trace_input.py`（本产品入口包装：补来源展示口径、未引用标记与 `agentCheck` 别名透传）、`scripts/trust_digest.py`、`scripts/chart_embed.py`、`scripts/run_paths.py`（均与上游 1.0.5 逐字节一致）。
 - **配置**：`config/trace_report.config.json`（品牌/通道/自检标签/图表/域内核验）。调整报告样式或核验口径时，由上游统一改版、本产品按版本适配，不在本包内改渲染代码。
 - **严格单输入**：渲染器只认 `materials` 通用 JSON；检索/merge 产物一律先经 `build_trace_input.py` 转换（内部调用上游入口并补充本产品字段语义）。
 - **退出码**（1.8.4 起内核 1.0.3 细分，不再一律 `1`）：`0` 成功（且输出含 `[GATE-PASS]`，判据见「命令约定（跨平台）」）；`2` 输入、参数或路径错误（含 `--stage` 传未登记值）；`10` 角标绑不上（正文来源非空但无有效角标/指向不存在的材料）；`11` 正文依据缺摘录或不可引用；`12` AI 验收有显式 `fail`；`13` AI 验收声明"通过"但证据不可回查（含 `evidence_empty`/`no_checkable`/`unknown_material_id`）；`14` 域内核验失败或指纹失效；`15` **AI 验收未执行或不完整**（自检整份缺失 / 缺项 / 某项写成散文）。`1` 仅兼容保留、正常不再出现。编排脚本可据码直接分支，不必再匹配中文串。
