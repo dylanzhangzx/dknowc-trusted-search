@@ -42,21 +42,123 @@ OPAQUE_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{40,}")
 # 前后界断言用字母数字（不用 \b）：`DW-0269④` 这类带圈号形态下 ④ 在 Python 里算单词字符，
 # 用 \b 会在「9 与 ④」之间判为非边界 → 带圈号编号会漏拦（公文 3.9.17 驳回即该形态）。
 INTERNAL_LEDGER_PATTERN = re.compile(r"(?<![A-Za-z0-9])DW-\d{4}(?!\d)")
-LEDGER_EXEMPT_PARTS = {"tests", "official-docs"}   # 内部记录/工作区，脚本不随包分发
 
 
-def _is_opaque_secret_token(token: str) -> bool:
-    """长串里同时含字母与数字才当作凭据候选（函数/变量名虽长但通常没有数字）。"""
-    return any(c.isdigit() for c in token) and any(c.isalpha() for c in token)
+# 内部台账编号（DW-xxxx）闸门常量（前后界断言；tests/official-docs 豁免；CHANGE_log 由 SKIP_FILES 跳过）
+INTERNAL_LEDGER_PATTERN = re.compile(r"(?<![A-Za-z0-9])DW-\d{4}(?!\d)")
+LEDGER_EXEMPT_PARTS = {"tests", "official-docs"}
+
+# SKILL.md frontmatter 必须是合法 YAML（审核规则库 v1.7 §4-C6，🔴 阻断级）
+# 2026-12-10 事故：1.8.8 曾把「当前内核 1.0.6」说明段误插进 frontmatter 第 2 行 → 平台 YAML 解析失败、包作废。
+# 做法：① 取 ---…--- 段；② 结构严格校验（顶层 key、缩进、列表）；③ 第 2 行必须是 frontmatter 内容；
+#      ④ 抽 name/description/version 并断言非空；⑤ 有真解析器（PyYAML 或 ruby 的 Psych）时再做一次真解析。
+FRONTMATTER_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+:(?:\s.*)?$")
+FRONTMATTER_ALLOWED_BLOCK_RE = re.compile(r"^(?:[A-Za-z0-9_-]+:(?:\s.*)?|[ \t]+.*|-\s+.*|\s*)$")
+
+
+def _extract_frontmatter(text: str):
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None, "首行不是 YAML frontmatter 起始 ---"
+    try:
+        end = next(i for i in range(1, len(lines)) if lines[i].strip() == "---")
+    except StopIteration:
+        return None, "frontmatter 缺少闭合 ---"
+    if end <= 1:
+        return None, "frontmatter 为空（第 2 行就是闭合 ---）"
+    return lines[1:end], ""
+
+
+def _real_yaml_parse(fm_text: str):
+    """用真 YAML 解析器再验一次；返回 (ok, 说明)。没有可用解析器时返回 (None, 提示)。"""
+    try:
+        import yaml  # type: ignore
+        data = yaml.safe_load(fm_text)
+        return (isinstance(data, dict)), f"PyYAML({type(data).__name__})"
+    except ImportError:
+        pass
+    except Exception as exc:  # noqa: BLE001
+        return False, f"PyYAML 解析失败：{exc}"
+    try:
+        import json as _json
+        import subprocess as _sp
+        proc = _sp.run(
+            ["ruby", "-ryaml", "-rjson", "-e",
+             "d = YAML.load(STDIN.read); d = (d.respond_to?(:to_h) ? d.to_h : d); puts JSON.generate({'ok' => d.is_a?(Hash)})"],
+            input=fm_text, capture_output=True, text=True, timeout=20,
+        )
+        if proc.returncode != 0:
+            return False, f"Psych(ruby) 解析失败：{proc.stderr.strip()[:120]}"
+        return bool(_json.loads(proc.stdout or "{}").get("ok")), "Psych(ruby)"
+    except FileNotFoundError:
+        return None, "无真 YAML 解析器（PyYAML/ruby 均不可用）"
+    except Exception as exc:  # noqa: BLE001
+        return False, f"Psych(ruby) 解析异常：{exc}"
+
+
+def check_skill_frontmatter() -> list:
+    """frontmatter 合法且 name/description/version 可读；第 2 行不得混入正文。"""
+    findings = []
+    path = SKILL_ROOT / "SKILL.md"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return ["SKILL.md: 读不到文件"]
+    fm_lines, err = _extract_frontmatter(text)
+    if fm_lines is None:
+        return [f"SKILL.md frontmatter 无法解析：{err}"]
+
+    # ② 第 2 行必须是 frontmatter 内容
+    second = fm_lines[0]
+    if not FRONTMATTER_KEY_RE.match(second):
+        findings.append(
+            f"SKILL.md:2: SKILL.md frontmatter 第 2 行混入正文（应为 `key: value`，实际 {second[:60]!r}）")
+
+    # ① 结构严格校验
+    for offset, line in enumerate(fm_lines, start=2):
+        if not line.strip():
+            continue
+        if not FRONTMATTER_ALLOWED_BLOCK_RE.match(line):
+            findings.append(
+                f"SKILL.md:{offset}: SKILL.md frontmatter 无法解析（正文内容混入？）：{line[:60]!r}")
+    fm_text = "\n".join(fm_lines)
+
+    # ③ 抽字段并断言非空
+    def field(key: str) -> str:
+        m = re.search(rf"(?m)^\s{{0,2}}{key}:\s*(.*)$", fm_text)
+        return (m.group(1).strip().strip('"').strip("'") if m else "")
+
+    name = field("name")
+    desc = field("description")
+    version = field("version") or field("metadata_version") or ""
+    if not name:
+        findings.append("SKILL.md: frontmatter 缺 name 或不可读")
+    if not desc:
+        findings.append("SKILL.md: frontmatter 缺 description 或不可读")
+    if not version:
+        # 兼容 version 位于 metadata 下（缩进）
+        m = re.search(r"(?m)^\s+version:\s*(\S+)", fm_text)
+        version = (m.group(1).strip().strip('"').strip("'") if m else "")
+    if not version:
+        findings.append("SKILL.md: frontmatter 缺 version（或 metadata.version）或不可读")
+
+    # ④ 真解析器复核
+    ok, note = _real_yaml_parse(fm_text)
+    if ok is False:
+        findings.append(f"SKILL.md: SKILL.md frontmatter 无法解析（{note}）")
+    return findings
+
+
 # 手机号红线（2026-10-29 审核新增）：对外话术/文档不得出现完整 11 位手机号，
 # 也不得出现脱敏形式的具体号码（模板一律用 <脱敏手机号> 占位、运行时由脚本 user_message 填充）
 FULL_PHONE_PATTERN = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
 MASKED_PHONE_PATTERN = re.compile(r"1[3-9]\d\*{4}\d{4}")
+
 # 产品身份（2026-11-23 审核观察 2）：防止 SKILL.md/CHANGE_log 被其他产品同名文件覆盖后仍通过发布检查
 EXPECTED_PRODUCT_NAME = "深知可信搜索"
 
-
 def _frontmatter(path: Path) -> dict:
+    """读 SKILL.md frontmatter 为 dict；嵌套键记为 meta.<key>（兼容 metadata 下的 version）。"""
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
@@ -71,6 +173,10 @@ def _frontmatter(path: Path) -> dict:
         match = re.match(r"^([A-Za-z0-9_-]+):\s*(.*)$", line)
         if match:
             data[match.group(1)] = match.group(2).strip().strip('"').strip("'")
+            continue
+        nested = re.match(r"^\s+([A-Za-z0-9_-]+):\s*(.*)$", line)
+        if nested:
+            data.setdefault("meta." + nested.group(1), nested.group(2).strip().strip('"').strip("'"))
     return data
 
 
@@ -100,6 +206,7 @@ def check_product_identity() -> list:
 
 def main():
     findings = check_product_identity()
+    findings += check_skill_frontmatter()
     for path in SKILL_ROOT.rglob("*"):
         if path.name in BANNED_ARTIFACT_NAMES or path.suffix in BANNED_ARTIFACT_SUFFIXES:
             findings.append(f"{path.relative_to(SKILL_ROOT)}: 公开包不得包含本地产物或平台不允许的文件")

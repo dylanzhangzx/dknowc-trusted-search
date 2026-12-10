@@ -1,3 +1,12 @@
+# 更新日志
+
+## 1.8.9-skills-sh - 2026-12-10（修复 frontmatter 事故；承接 1.8.8）
+
+- 修复 1.8.8 的 `SKILL.md` frontmatter 事故：「当前内核 1.0.6」说明段曾误插入 frontmatter（平台解析 YAML 失败），已移回正文「报告内核」下；frontmatter 除 version 外未动。
+- 新增出包自检：`check_release.py` 校验 frontmatter 合法 YAML + 能读出 name/description/version。
+- 承接 1.8.8：内核 1.0.6（rev2）、initialize 13 键契约、空 query 预校验、内部台账编号闸门。
+- 1.8.8 未正式发布完毕、已被 1.8.9 取代（1.8.8 包移入 `_archive/`）。
+
 ## 1.8.8-skills-sh - 2026-12-10（同步母版 1.8.8：内核 1.0.6 + 交付契约统一 + 空 query 预校验 + 台账编号闸门）
 
 - 同步母版 `1.8.8`：内核 **1.0.5 → 1.0.6**（rev2 `98238b65…d0ce5`，其余 4 个内核脚本与 1.0.5 逐字节相同；内核基准包 `6e54820f…` / 289,052 B）；判定链/退出码/配置/默认值无变化（`compat.since` 仍 1.0.5）。
@@ -5,8 +14,6 @@
 - 空 query 预校验（`trusted_search.py`/`deep_query.py`，空串与全空格 exit 2、不发请求）。
 - `check_release.py` 新增内部台账编号闸门（`(?<![A-Za-z0-9])DW-\d{4}(?!\d)`，覆盖带圈号形态；`SKILL.md` 也在扫描范围）。
 - 验证：本渠道树全量测试通过、`check_release` `[GATE-PASS]`、`--contract` 内核 1.0.6 且 5 脚本 SHA 与内核基准一致、打包确定性。
-
-# 更新日志
 
 ## 1.8.7-skills-sh - 2026-12-08
 
