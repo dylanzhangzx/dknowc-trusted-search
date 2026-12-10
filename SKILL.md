@@ -7,7 +7,7 @@ description: "当用户需要可信搜索、权威材料检索、政策法规/�
 description_zh: "深知可信搜索（法律、政策、标准）是由北京彩智科技有限公司旗下“深知可信智能”提供的可信搜索与权威材料检索 Skill，面向政策法规、政务办事依据、税务社保、公积金、企业补贴、资质证照、行业标准、公共服务、合规义务、政策调研、城市政策对比和企业投资/技改/税惠材料核验等工作场景。检索按问题复杂度分级：单对象/单地域的枚举与单点事实用可信搜索，≥2 个对象/地域需对比并列或跨地域跨层级聚合、或用户明确表达深度意图时才用深度搜索，用户明确要求时总是调用深度搜索；输出带权威来源、知识专库、可点击溯源的单文件 HTML 产出物。"
 description_en: "dknowc trusted search is a trusted search and authoritative-source retrieval Skill provided by dknowc Trusted Intelligence under Beijing Caizhi Technology Co., Ltd. It supports policy, regulation, government-service evidence, standards, compliance, subsidy, tax-benefit and policy research tasks. Retrieval is tiered by question complexity: single-object or single-region questions (including enumerations such as “what policies exist”) use trusted search, while deep search is used only for two or more objects/regions being compared or aggregated across regions and levels, or on explicit user request. Delivers a direct answer and a single-file HTML deliverable with three switchable pages (body without markers, provenance verification report, knowledge library), with Markdown and PDF export."
 category: "office-efficiency"
-version: "1.8.7"
+version: "1.8.8"
 author: 彩智科技
 permissions:
   network:
@@ -99,7 +99,7 @@ mkdir -p "$RUN"
 ## 命令约定（跨平台）
 
 - 文档统一以 `python3 scripts/xxx.py` 书写命令，macOS/Linux 直接可用。**Windows 注意**：`python3` 是微软商店的应用执行别名（占位符），运行结果为零输出、零报错、拿不到退出码——此时解释器根本没有执行，**必须改用 `python`（或 `py`）重新运行**，不得把零输出当作成功。
-- 关键闸门脚本（`initialize.py`、`render_gate.py`、`build_trace_input.py`）成功时输出含统一标记 **`[GATE-PASS]`**。判据是**"退出码 0 且输出含 [GATE-PASS]"**，缺一即视为未通过：零输出、报错、无标记都不得当作通过，必须换命令重跑或修正输入后重跑。`initialize.py` 的标记绑定 `ready` 语义：环境未就绪时只输出 JSON、不打标。（仓库侧工具 `check_release.py` 不随包分发、不在本清单内。）
+- 关键闸门脚本（`initialize.py`、`render_gate.py`、`build_trace_input.py`）成功时输出含统一标记 **`[GATE-PASS]`**。判据统一为**「退出码 0 且 stdout/stderr 合并输出含 `[GATE-PASS]`」**（只匹配 token `[GATE-PASS]`，不解析标记文案）。标记固定文案为 `[GATE-PASS] initialize: 执行完成`——**标记只证明脚本执行成功，不代表环境可用**，环境是否就绪以 JSON 的 `ready`／`search_ready` 为准，两者不可互替，缺一即视为未通过：零输出、报错、无标记都不得当作通过，必须换命令重跑或修正输入后重跑。`initialize.py` 的标记绑定 `ready` 语义：环境未就绪时只输出 JSON、不打标。（仓库侧工具 `check_release.py` 不随包分发、不在本清单内。）
 - 本节约定覆盖全部 reference 文档中的 `python3` 命令与闸门判据，不逐处重复标注。
 
 ## 启动初始化
@@ -110,9 +110,9 @@ skills.sh Public 版不内置深知可信搜索 API Key。API Key 优先从环�
 python3 scripts/initialize.py
 ```
 
-只有初始化结果同时满足 `ready=true`、`api_key_configured=true`、`api_key_source` 为 `environment` 或 `keyfile` 时，才可以进入可信搜索、深度搜索、复杂任务 ReAct、政策调研、材料核验或任何可替代正式结果的输出流程。
+只有初始化结果同时满足 `search_ready=true`（检索链路就绪）、`api_key_configured=true`、`api_key_source` 为 `environment` 或 `key_file` 时，才可以进入可信搜索、深度搜索、复杂任务 ReAct、政策调研、材料核验或任何可替代正式结果的输出流程。
 
-如果初始化结果中 `api_key_configured=false`，或 `blocking_issues` 包含 `api_key_missing`，暂停检索流程，转入下方的"开通引导"规则向用户说明并引导开通；未开通前不得执行可信搜索、深度搜索，也不得输出任何冒充已核验检索结果的答案、材料清单或分析结论（降级交付形态见"给退路"）。
+如果初始化结果中 `api_key_configured=false`，或 `search_blocking_issues` 包含 `api_key_missing` / `api_key_invalid`（`search_ready=false`），暂停检索流程，转入下方的"开通引导"规则向用户说明并引导开通；未开通前不得执行可信搜索、深度搜索，也不得输出任何冒充已核验检索结果的答案、材料清单或分析结论（降级交付形态见"给退路"）。
 
 **Key 真实校验（1.8.1）**：initialize.py 在格式检查通过后调用**深知安全风控接口**（`POST https://open.dknowc.cn/v1/guard`，`Authorization: Bearer <KEY>`，8 秒上限）——该接口只做文本风险分类、**不消耗检索额度**，返回 200 即表示 Key 鉴权通过；`key_validated=true` 表示服务端已确认 Key 可用。两种异常按以下口径处理：
 - `blocking_issues` 含 `api_key_invalid`（Key 格式合法但服务端 401/403）→ 等同未配置：暂停检索、按开通引导重新获取，不得继续检索；
@@ -212,7 +212,7 @@ node scripts/register_key.mjs register --phone <手机号> --vcode <验证码> -
 
 ## 标准工作流
 
-1. 初始化：首次调用前运行 `python3 {baseDir}/scripts/initialize.py`，确认 `ready=true`、`api_key_configured=true`、`api_key_source` 为 `environment` 或 `keyfile`；输出的 `update` 字段按「版本自检与引导升级」处理——**有新版时必须在开始任务前先征询用户，得到答复后才继续**；无新版提示时对用户无感知。
+1. 初始化：首次调用前运行 `python3 {baseDir}/scripts/initialize.py`，确认 `search_ready=true`、`api_key_configured=true`、`api_key_source` 为 `environment` 或 `key_file`（`ready` 只表示基础链路就绪，与 Key 无关）；输出的 `update` 字段按「版本自检与引导升级」处理——**有新版时必须在开始任务前先征询用户，得到答复后才继续**；无新版提示时对用户无感知。
 2. 判断是否需要追问：如果缺少地域、主体、时间、事项类型、企业条件等关键变量且会改变结论，先问用户；否则先搜索。
 3. 检索：按「检索执行规则」**先数对象**再选通道并构造 query——**只有 1 个对象/地域**（含"北京有哪些租房补贴政策""怎么申请""条件是什么"这类单地域枚举、单点事实、单政策解读）用 `scripts/trusted_search.py` 建证据池；**≥2 个对象/地域要放在一起比、跨地域跨层级聚合、或用户明确表达深度意图**才用 `scripts/deep_query.py` **单路**深度搜索（query 直接用用户原始问题、不传 `--area`）。**拿不准时先走可信搜索。** 政策依据型再以可信搜索补搜文号/原文；每次检索返回后**立即落盘到独立 `--output` 文件并 `json.load` 校验**，未校验通过前不得发起下一次（禁止"先攒后写"）。**库内无果按「联网检索降级链」三阶段降级**：阶段二可信联网 → 阶段三宿主 WebSearch；第三阶段结果必须落 JSON → `websearch_convert.py` 转换 → `merge_search_results.py` 合并 → 同一份报告渲染，**不得只写在聊天回复里**。
 4. 整理研究资料并综合答案：**先整理、后动笔**——基于合并产物与材料池清单生成研究资料 `$RUN/research_notes.md`，含两张表：**核心事实总表**（| 事实/口径 | 来源编号 |，每行一条可支撑正文的事实）与**数据口径表**（| 指标 | 数值 | 口径/条件 | 属地 | 来源编号 |）。数据口径表的缺口（用户问题需要、但表中查无来源的数字/口径）即定向补搜目标，按「检索执行规则」补搜后回填；仍缺的才进"待确认"。**最终答案的关键结论必须能在研究资料表中逐行找到对应**（治"检索已召回未被消费"：池内相关内容先进表、再进答案）。**综合答案前先判定交付形态（按上方「交付形态跟随任务」规则）：任务型（成品交付）时最终答案＝成品内容全文、章节结构＝成品自身结构（如邮件的主题/称呼/正文/落款），禁止组织成"分析章节＋末节附成品"；问句咨询按分析性回答组织。**随后基于研究资料形成面向用户问题的最终答案，并在关键结论后标注真实可支撑的 `[数字]` 来源角标——**边写边标**：写这句时就去材料里定位它是第几号（多路检索看合并产物每篇的 `编号` 字段），当场写下 `[n]`；**禁止先写完正文、再回头反查补标角标**（编号契约见「最高优先级规则」）。多路检索时，大纲生成前先完成「证据侧覆盖」的材料池清单扫描（merge 脚本输出的机构/文号/金额/标题清单），池内与用户情形相关但未被问到的主题要进大纲。
@@ -371,9 +371,11 @@ python3 {baseDir}/scripts/render_gate.py "$RUN/input.json" --run "$RUN" \
 
 ## 报告内核（1.8.1 内置，1.8.2 增补两轨验收）
 
+**当前内核：1.0.6**（2026-12-10 继承；`compat.since` 仍为 1.0.5 —— 本版无默认值/配置/退出码语义变化，该字段不是版本号，不要跟着改）。本版只做两处展示修正：段落级「匹配等级」徽标（S/I/P/R，字段缺失或取值无法识别时一律不渲染）、报告头「已核验（N 项待复核）」补 pending 数；**判定链、退出码、配置、默认值均无变化**。
+
 报告渲染能力内置自「溯源核验报告生成器」1.0.1（上游单源），随本包物理分发，用户无需另装：
 
-- **脚本**：`scripts/render_trace_html.py`（渲染内核，与上游「溯源核验报告生成器」1.0.5 **逐字节一致**）、`scripts/build_report_input.py`（上游通用入口，原样）、`scripts/render_gate.py`（渲染闸门包装：内核保持上游原样，核验通过后的 `[GATE-PASS]` 标记由本包装输出）、`scripts/build_trace_input.py`（本产品入口包装：补来源展示口径、未引用标记与 `agentCheck` 别名透传）、`scripts/trust_digest.py`、`scripts/chart_embed.py`、`scripts/run_paths.py`（均与上游 1.0.5 逐字节一致）。
+- **脚本**：`scripts/render_trace_html.py`（渲染内核，与上游「溯源核验报告生成器」1.0.6 **逐字节一致**）、`scripts/build_report_input.py`（上游通用入口，原样）、`scripts/render_gate.py`（渲染闸门包装：内核保持上游原样，核验通过后的 `[GATE-PASS]` 标记由本包装输出）、`scripts/build_trace_input.py`（本产品入口包装：补来源展示口径、未引用标记与 `agentCheck` 别名透传）、`scripts/trust_digest.py`、`scripts/chart_embed.py`、`scripts/run_paths.py`（均与上游 1.0.5 逐字节一致）。
 - **配置**：`config/trace_report.config.json`（品牌/通道/自检标签/图表/域内核验）。调整报告样式或核验口径时，由上游统一改版、本产品按版本适配，不在本包内改渲染代码。
 - **严格单输入**：渲染器只认 `materials` 通用 JSON；检索/merge 产物一律先经 `build_trace_input.py` 转换（内部调用上游入口并补充本产品字段语义）。
 - **退出码**（1.8.4 起内核 1.0.3 细分，不再一律 `1`）：`0` 成功（且输出含 `[GATE-PASS]`，判据见「命令约定（跨平台）」）；`2` 输入、参数或路径错误（含 `--stage` 传未登记值）；`10` 角标绑不上（正文来源非空但无有效角标/指向不存在的材料）；`11` 正文依据缺摘录或不可引用；`12` AI 验收有显式 `fail`；`13` AI 验收声明"通过"但证据不可回查（含 `evidence_empty`/`no_checkable`/`unknown_material_id`）；`14` 域内核验失败或指纹失效；`15` **AI 验收未执行或不完整**（自检整份缺失 / 缺项 / 某项写成散文）。`1` 仅兼容保留、正常不再出现。编排脚本可据码直接分支，不必再匹配中文串。

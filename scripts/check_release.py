@@ -37,6 +37,12 @@ REGISTRATION_KEY_ALLOWED = {
     "So3EdPDJMf7z0MmH1zfvm6VDEQpR2EIRRsqqtnl866MrpVPl-Sj--g",  # skillhub 渠道（2026-11-18 分配；可信搜索与公文写作共用同一注册渠道码）
 }
 OPAQUE_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{40,}")
+# 内部台账编号（DW-xxxx）不得进入公开包——2026-12-10 教训：内核注释/CSS 注释/SKILL.md 里的编号
+# 会随渲染产物或平台文档对外展示（同批：公文 3.9.17 因此被审核驳回）。CHANGE_log 与 tests 豁免。
+# 前后界断言用字母数字（不用 \b）：`DW-0269④` 这类带圈号形态下 ④ 在 Python 里算单词字符，
+# 用 \b 会在「9 与 ④」之间判为非边界 → 带圈号编号会漏拦（公文 3.9.17 驳回即该形态）。
+INTERNAL_LEDGER_PATTERN = re.compile(r"(?<![A-Za-z0-9])DW-\d{4}(?!\d)")
+LEDGER_EXEMPT_PARTS = {"tests", "official-docs"}   # 内部记录/工作区，脚本不随包分发
 
 
 def _is_opaque_secret_token(token: str) -> bool:
@@ -147,6 +153,12 @@ def main():
                 findings.append(f"{path.relative_to(SKILL_ROOT)}:{line_number}: 发现完整手机号（不得写入对外包）")
             if MASKED_PHONE_PATTERN.search(line):
                 findings.append(f"{path.relative_to(SKILL_ROOT)}:{line_number}: 发现脱敏手机号具体示例（请改用 <脱敏手机号> 占位）")
+            # 内部台账编号（DW-xxxx）：SKILL.md 等随包对外文档与脚本注释一律不得出现；
+            # tests/ 与 official-docs/ 属内部记录/工作区，豁免；CHANGE_log.md 由 SKIP_FILES 整体跳过。
+            if not (LEDGER_EXEMPT_PARTS & set(path.parts)) and INTERNAL_LEDGER_PATTERN.search(line):
+                findings.append(
+                    f"{path.relative_to(SKILL_ROOT)}:{line_number}: 发现内部台账编号"
+                    f"（{INTERNAL_LEDGER_PATTERN.search(line).group(0)}）——内部台账编号不得进入公开包")
 
     if findings:
         print("发布检查失败：发现不应进入 SkillHub 公开包的内容")

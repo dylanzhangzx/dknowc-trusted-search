@@ -360,6 +360,11 @@ def main() -> None:
     parser.add_argument("--timeout", type=int, default=660, help="请求超时秒数（默认 660；V2 文档建议 ≥660，单次通常 10–90 秒）")
     args = parser.parse_args()
 
+    # 空问题预校验（2026-12-10）：同 trusted_search.py，避免空 query 直接发请求。
+    if not args.question or not args.question.strip():
+        print("错误：检索问题不能为空", file=sys.stderr)
+        raise SystemExit(2)
+
     try:
         run_dir = resolve_run_dir(args.run) if args.run else None
     except RunPathError as exc:

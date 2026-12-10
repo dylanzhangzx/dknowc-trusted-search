@@ -49,13 +49,16 @@ def main():
     check("Windows 占位符说明", "微软商店" in skill and "占位符" in skill)
     check("替代命令 python/py", "`python`（或 `py`）" in skill)
     check("闸门判据含 [GATE-PASS]", "[GATE-PASS]" in skill)
-    check("判据=退出码0且含标记", "退出码 0 且输出含" in skill)
+    # 契约 v2 §2.1：判据统一为「退出码 0 且 stdout/stderr 合并输出含 [GATE-PASS]」
+    check("判据=退出码0且合并输出含标记", "退出码 0 且 stdout/stderr 合并输出含" in skill)
+    check("标记语义统一句（只证明执行成功，就绪看 ready/search_ready）",
+          "标记只证明脚本执行成功" in skill and "`search_ready`" in skill)
     check("覆盖 reference 声明", "覆盖全部 reference 文档" in skill)
     check("退出码措辞已同步", "`0` 成功（且输出含 `[GATE-PASS]`" in skill)
 
     print("== 四个闸门脚本标记 ==")
     cases = [
-        ("initialize.py", "[GATE-PASS] initialize"),
+        ("initialize.py", "[GATE-PASS] initialize: 执行完成"),
         ("check_release.py", "[GATE-PASS] check_release"),
         ("render_gate.py", "[GATE-PASS] render_gate"),
         ("build_trace_input.py", "[GATE-PASS] build_trace_input"),
@@ -68,9 +71,18 @@ def main():
         check(f"{fname} 含成功标记", marker in src)
 
     init_src = (SCRIPTS / "initialize.py").read_text(encoding="utf-8")
-    check("initialize 标记绑定 ready（未就绪不打标）",
-          "if not blocking_issues:" in init_src
-          and init_src.find("if not blocking_issues:") < init_src.find("[GATE-PASS] initialize"))
+    # 契约 v2 §2.2（D-1a「成功即打」）：打标不再绑定 ready；改为断言「无条件打印 + 就绪由 JSON 表达」
+    check("initialize 打标不再绑定 ready（成功即打）",
+          "if not blocking_issues:" not in init_src
+          and "[GATE-PASS] initialize" in init_src)
+    check("initialize 输出 gate_pass 键（语义＝脚本成功执行）", '"gate_pass": True' in init_src)
+    # 契约 v2 §2.2 文案口径（2026-12-10 统一）：固定「执行完成」，不得写「环境就绪」
+    check("initialize 标记文案为「执行完成」", '"[GATE-PASS] initialize: 执行完成"' in init_src)
+    # 只看「打印出来的文案」：注释里允许出现说明性文字，但 print 的字面量不得是就绪口径
+    check("initialize 打印的标记文案不含「环境就绪」",
+          '"[GATE-PASS] initialize: 环境就绪"' not in init_src)
+    check("initialize 就绪判据落在 ready / search_ready",
+          '"ready": not blocking_issues' in init_src and '"search_ready"' in init_src)
 
     # 1.8.3 归位：内核保持上游 1.0.2 原样（不含产品标记），标记由 render_gate 包装输出
     kernel_src = (SCRIPTS / "render_trace_html.py").read_text(encoding="utf-8")

@@ -123,13 +123,13 @@ def _verify_key(api_key: str):
     return True, None, None
 
 
-def apply_key_validation(status: dict, blocking_issues: list) -> tuple:
-    """执行轻量校验并落到状态：401/403 阻断；网络/5xx 降级放行。"""
+def apply_key_validation(status: dict, search_blocking_issues: list) -> tuple:
+    """执行轻量校验并落到状态：401/403 阻断检索（写入 search_blocking_issues）；网络/5xx 降级放行。"""
     if not status.get("api_key_configured") or "--no-verify-key" in sys.argv[1:]:
-        return status, blocking_issues
+        return status, search_blocking_issues
     api_key = _resolve_key_value()
     if not api_key:
-        return status, blocking_issues
+        return status, search_blocking_issues
     started = time.perf_counter()
     validated, error, status_code = _verify_key(api_key)
     status["key_validation_ms"] = int((time.perf_counter() - started) * 1000)
@@ -139,12 +139,12 @@ def apply_key_validation(status: dict, blocking_issues: list) -> tuple:
         if status_code in (401, 403):
             status["search_ready"] = False
             status["search_note"] = "当前 Key 未通过校验，已停止检索；请按开通引导重新获取。"
-            blocking_issues.append("api_key_invalid")
+            search_blocking_issues.append("api_key_invalid")
         else:
             status["search_note"] = (
                 f"{error}；已降级放行，首次检索可能失败，联网后请重新运行 initialize.py。"
             )
-    return status, blocking_issues
+    return status, search_blocking_issues
 
 
 def check_api_key_config():
@@ -169,7 +169,8 @@ def check_api_key_config():
             "api_key_configured": True,
             "api_key_check": "format + 安全风控接口真实校验（/v1/guard，8 秒超时，不消耗检索额度）",
             "api_key_env": API_KEY_ENV,
-            "api_key_source": source or "environment",
+            # 契约（initialize v2 §1.2）：只允许 "environment" / "key_file" / null
+            "api_key_source": ("key_file" if str(source).lower() in ("keyfile", "key_file") else (source or "environment")),
             "api_key_hint": None,
             "search_ready": True,
             "search_note": None,
@@ -390,24 +391,47 @@ def check_update() -> dict:
     return result
 
 
+# initialize 契约 v2（A 方案）：只接受已登记的命名参数；未知参数/位置参数一律报错退出（G-1）。
+# 本线实现的能力参数只有 --no-verify-key（Key 联网校验的跳过开关）。
+ALLOWED_ARGS = {"--no-verify-key"}
+
+
 def main():
+    unknown = [a for a in sys.argv[1:] if a not in ALLOWED_ARGS]
+    if unknown:
+        # G-1：不得静默忽略；先报错、不输出 JSON、不打 [GATE-PASS] 标记
+        print(f"错误：未知参数 {unknown[0]}", file=sys.stderr)
+        raise SystemExit(2)
+
     status = check_api_key_config()
-    blocking_issues = []
+    # 契约 v2 §1.5：ready＝基础链路就绪（与 Key 无关）；search_ready＝检索链路就绪。
+    blocking_issues = []          # 基础链路阻断（解释器/依赖/包完整性）；本线当前无此类来源
+    search_blocking_issues = []
     if not status["api_key_configured"]:
-        blocking_issues.append("api_key_missing")
+        search_blocking_issues.append("api_key_missing")
     else:
-        # 1.8.1：format 通过后做一次轻量真实校验（401/403 阻断；网络/5xx 降级放行）
-        status, blocking_issues = apply_key_validation(status, blocking_issues)
+        # 1.8.1：format 通过后做一次轻量真实校验（401/403 阻断检索；网络/5xx 降级放行）
+        status, search_blocking_issues = apply_key_validation(status, search_blocking_issues)
 
     # node 运行时只影响注册链路（register_key.mjs），检索本身用 python3 即可，不作为阻断项。
     node_available = shutil.which("node") is not None
+    # G-2：注册就绪键（契约定名 registration_ready）＝ node 可用 ∧ 包内注册脚本存在；
+    # 只作环境提示，不进 blocking_issues、不影响 ready。
+    register_script_present = (_package_root() / "scripts" / "register_key.mjs").is_file()
+    registration_ready = bool(node_available and register_script_present)
 
-    print(json.dumps({
+    output = {
         **status,
         "python_executable": sys.executable,
         "node_available": node_available,
         "blocking_issues": blocking_issues,
         "ready": not blocking_issues,
+        # 契约 v2 §1.2：检索链路的阻断项单独一组，不再混入 blocking_issues
+        "search_blocking_issues": search_blocking_issues,
+        "registration_ready": registration_ready,
+        "register_script_present": register_script_present,
+        # 契约 v2 §2.2：gate_pass 语义＝「脚本已成功执行」（恒 true），就绪看 ready / search_ready
+        "gate_pass": True,
         # guide_message：需要检索但 Key 未配置时给用户的引导话术（S1 三段式：价值 / 开通方式 / 退路+样例钩子）。
         # Agent 在检索方向确认后向用户转述本话术（可结合任务补充上下文），要素不得删改。
         "guide_message": None if status["api_key_configured"] and "api_key_invalid" not in blocking_issues else (
@@ -429,13 +453,16 @@ def main():
         # （网络不可达/停用/渠道除外/reason=declined）时不得向用户提及版本话题，直接继续原任务。
         "update": check_update(),
         "maas_platform_url": MAAS_PLATFORM_URL,
-    }, ensure_ascii=False, indent=2))
+    }
+    # 契约 v2 §1.5：search_ready = api_key_configured ∧ 无检索阻断项
+    output["search_ready"] = bool(status.get("api_key_configured")) and not search_blocking_issues
+    print(json.dumps(output, ensure_ascii=False, indent=2))
 
-    # 跨平台闸门标记（1.8.3）：Windows 的 python3 是商店占位符、零输出≠就绪。
-    # 判据 = 退出码 0 且输出含 [GATE-PASS]（见 SKILL.md「命令约定（跨平台）」）。
-    # 标记绑定 ready 语义：环境未就绪时只输出 JSON、不打标。
-    if not blocking_issues:
-        print("[GATE-PASS] initialize: 环境就绪")
+    # 跨平台闸门标记（1.8.3；契约 v2 §2.2 D-1a「成功即打」）：脚本正常执行完（exit 0）就打标，
+    # 不论 ready / search_ready 真假。标记只证明脚本执行成功；环境是否就绪以 JSON 的
+    # ready / search_ready 为准（见 SKILL.md「命令约定（跨平台）」）。标记流：stdout（本线既定）。
+    # 文案固定为「执行完成」（5 线统一，2026-12-10）——不得写「环境就绪」，否则与「成功即打」语义矛盾。
+    print("[GATE-PASS] initialize: 执行完成")
 
 
 if __name__ == "__main__":

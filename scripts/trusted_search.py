@@ -434,6 +434,12 @@ def main() -> None:
     parser.add_argument("--timeout", type=int, default=60, help="请求超时秒数")
     args = parser.parse_args()
 
+    # 空 query 预校验（2026-12-10）：argparse 的必填位置参数拦不住空串/全空格，
+    # 此前会带着空 query 直接发请求（白耗一次额度、返回无意义结果）。此处前置拦下并 exit 2。
+    if not args.query or not args.query.strip():
+        print("错误：检索问题不能为空", file=sys.stderr)
+        raise SystemExit(2)
+
     try:
         run_dir = resolve_run_dir(args.run) if args.run else None
     except RunPathError as exc:
