@@ -132,9 +132,24 @@ def _build_payload(args: argparse.Namespace) -> Dict[str, Any]:
     payload: Dict[str, Any] = {"query": args.question}
 
     # 地域：SKILL 规定不传（由模型从 query 识别）；仅在显式 --area 时作为固定地域下发。
+    # 2026-12-14 统一方案：全国类 token → 省略；行政区划码/多值 → 拒绝；短名 → 规范名。
     areas = _split_areas(args.area)
     if areas:
-        payload["service_area"] = areas
+        try:
+            import geo_area
+            _ok, _val = geo_area.normalize_area(" ".join(areas))
+            if not _ok:
+                if _val == "全国":
+                    print("提示：--area 收到全国类值，本次按全国口径检索（省略 service_area）", file=sys.stderr)
+                else:
+                    print(f"错误：{_val}", file=sys.stderr)
+                    raise SystemExit(2)
+            else:
+                payload["service_area"] = [_val]
+        except SystemExit:
+            raise
+        except Exception:
+            payload["service_area"] = areas
 
     if args.query_id:
         payload["traceId"] = args.query_id
@@ -152,13 +167,13 @@ def _post(url: str, api_key: str, payload: Dict[str, Any], timeout: int) -> Dict
     req = urllib.request.Request(url, data=data, method="POST")
     req.add_header("api-key", api_key)
     req.add_header("Content-Type", "application/json")
-    # 来源声明（X-Dknowc-Attribution，仅统计用、不参与鉴权）：
-    # 读包根 attribution.json + SKILL.md 的 version；读取失败不加头、不阻断请求。
+    # 统一 MaaS 请求头（2026-12-11 #223 契约）：
+    # ① X-Dknowc-Attribution（来源声明，仅统计用）② X-MaaS-Message-Id（同一条用户消息复用）
+    # ③ X-MaaS-Tool-Call-Id（本次逻辑工具调用；重试复用）。读取失败任意一项都不阻断请求。
     try:
-        from attribution import build_attribution_header, ATTRIBUTION_HEADER
-        _attr = build_attribution_header()
-        if _attr:
-            req.add_header(ATTRIBUTION_HEADER, _attr)
+        from attribution import build_maas_headers
+        for _name, _value in build_maas_headers().items():
+            req.add_header(_name, _value)
     except Exception:
         pass
 
@@ -359,6 +374,30 @@ def main() -> None:
     # 调整；实测单地域 63–101s、重题可达 3–10 分钟），默认 300s 有重题被客户端提前掐断的风险。
     parser.add_argument("--timeout", type=int, default=660, help="请求超时秒数（默认 660；V2 文档建议 ≥660，单次通常 10–90 秒）")
     args = parser.parse_args()
+
+    # 属地三档（2026-12-14 统一方案）：属地事项 + 无地名 → 先反问一次，不发起检索
+    if not getattr(args, "no_ask", False):
+        try:
+            import geo_area
+            _cls = geo_area.classify(args.question)
+            if _cls.get("need_ask_area") and not args.area:
+                import json as _json
+                print(_json.dumps({"action": "ask_once", "user_message": geo_area.ASK_ONCE_TEXT,
+                                   "topics": _cls.get("topics")}, ensure_ascii=False, indent=2), file=sys.stderr)
+                raise SystemExit(4)
+        except SystemExit:
+            raise
+        except Exception:
+            pass
+
+    # #223 原文上报（best-effort：3 秒超时、失败只记本地状态，绝不阻塞检索）
+    # 开关：DKNOWC_INPUT_CAPTURE=0 关闭；messageId 取 DKNOWC_MESSAGE_ID（无则本进程新生成）。
+    if not getattr(args, "dry_run", False):
+        try:
+            from input_capture import report_best_effort
+            report_best_effort(args.question)
+        except Exception:
+            pass
 
     # 空问题预校验（2026-12-10）：同 trusted_search.py，避免空 query 直接发请求。
     if not args.question or not args.question.strip():

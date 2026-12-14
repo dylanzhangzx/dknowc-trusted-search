@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 国内 MaaS 注册助手（纯 node，内置 fetch，无三方依赖）。
+// 国内 MaaS 注册助手（供 skillhub skill 调用；纯 node，内置 fetch，无三方依赖）。
 //   node register_key.mjs [--guide URL] challenge --phone <p> [--channel <c>]
 //     读官方 Agent 注册指引 → 申请一道文字题 → 本机保存会话与题目；退出 0 返回题目，
 //     退出 2 表示平台要求人工图片验证（返回 verificationUrl），退出 1 为失败。
@@ -15,6 +15,7 @@
 // 旧 /sendMessage 发码入口对 Agent 一律要求图片验证，已由 challenge + answer 取代。
 // 2026-10-09 改造仍保留于 register 一步：X-MaaS 客户端观测请求头、错误码族映射、验证链接安全校验。
 
+import { randomUUID } from "node:crypto";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -248,6 +249,16 @@ function withAttribution(headers) {
   return attr ? { ...headers, "X-Dknowc-Attribution": attr } : headers;
 }
 
+// #223 原文上报相关头（2026-12-11 契约）：同一用户消息复用 X-MaaS-Message-Id；
+// 每次逻辑工具调用一个 X-MaaS-Tool-Call-Id（本进程内复用，重试同一进程即复用）。
+const MESSAGE_ID = (process.env.DKNOWC_MESSAGE_ID || "").trim();
+const TOOL_CALL_ID = (process.env.DKNOWC_TOOL_CALL_ID || "").trim() || randomUUID();
+function withMessageHeaders(headers) {
+  const out = { ...headers, "X-MaaS-Tool-Call-Id": TOOL_CALL_ID };
+  if (MESSAGE_ID) out["X-MaaS-Message-Id"] = MESSAGE_ID;
+  return out;
+}
+
 // —— 极简 Cookie 会话 ——
 // Agent 注册要求「同一会话」完成领题与作答：指引响应下发 sl-session，后续请求必须带回。
 // Node fetch 无 Cookie jar，这里只保留 name=value，不处理 Domain/Path 等属性（全部请求同源同路径段）。
@@ -336,12 +347,12 @@ async function post(url, payload, { cookies } = {}) {
   const { json, setCookies, requestUnknown } = await httpJson("POST", url, {
     body: payload,
     cookies,
-    headers: withAttribution({
+    headers: withMessageHeaders(withAttribution({
       "X-MaaS-Entry-Surface": "DIRECT_API",
       "X-MaaS-Client-Name": MAAS_CLIENT_NAME,
       "X-MaaS-Client-Version": readSkillVersion(),
       ...(readInstanceId() ? { "X-MaaS-Client-Instance-Id": readInstanceId() } : {}),
-    }),
+    })),
   });
   const issued = setCookies.find(([k]) => k.toLowerCase() === "x-maas-client-instance-id");
   if (issued && issued[1]) writeInstanceId(issued[1]);
@@ -374,13 +385,13 @@ function regKeySendUrl(a) {
 // 申请发码：成功 {ok}；通行码不可用 {fallback}（回落领题）；限频/被拒/供应商失败/结果未确认
 // 一律停点，不回落（回落等于再发一次，可能绕过频控或重复发送）。
 async function sendCodeByPasscode(url, phone, channel) {
-  const headers = withAttribution({
+  const headers = withMessageHeaders(withAttribution({
     [PASSCODE_HEADER_NAME]: REGISTRATION_PASSCODE,
     "X-MaaS-Entry-Surface": "DIRECT_API",
     "X-MaaS-Client-Name": MAAS_CLIENT_NAME,
     "X-MaaS-Client-Version": readSkillVersion(),
     ...(readInstanceId() ? { "X-MaaS-Client-Instance-Id": readInstanceId() } : {}),
-  });
+  }));
   const r = await httpJson("POST", url, { body: { phone, channel }, headers });
   const issued = r.respHeaders ? r.respHeaders.get("x-maas-client-instance-id") : null;
   if (issued) writeInstanceId(issued);
@@ -406,9 +417,9 @@ async function sendCodeByPasscode(url, phone, channel) {
 async function postWithBearer(url, apiKey, payload) {
   const { json } = await httpJson("POST", url, {
     body: payload,
-    headers: withAttribution({
+    headers: withMessageHeaders(withAttribution({
       "Authorization": `Bearer ${apiKey}`,
-    }),
+    })),
   });
   return json;
 }
@@ -644,7 +655,7 @@ async function main() {
       emit(questionPayload(cached, keyFallbackReason ? { reused: true, keyFallback: keyFallbackReason } : { reused: true }), 0);
     }
 
-    const g = await httpJson("GET", guideUrl, { headers: withAttribution({}) });
+    const g = await httpJson("GET", guideUrl, { headers: withMessageHeaders(withAttribution({})) });
     const guideOk = !g.requestUnknown && g.json && g.json.challenge && g.json.challenge.url;
     if (!guideOk) {
       // 文字题接口未上线或平台临时回退时，回落原有短信直发分支（3.9.3 之前的行为）。
@@ -747,11 +758,11 @@ async function main() {
     }
 
     let jar = mergeCookies({}, g.setCookies);
-    const headers = withAttribution({
+    const headers = withMessageHeaders(withAttribution({
       "X-MaaS-Entry-Surface": "DIRECT_API",
       "X-MaaS-Client-Name": MAAS_CLIENT_NAME,
       "X-MaaS-Client-Version": readSkillVersion(),
-    });
+    }));
 
     let r = await httpJson("POST", challengeUrl, { body: { phone, channel }, cookies: jar, headers });
     jar = mergeCookies(jar, r.setCookies);
@@ -863,11 +874,11 @@ async function main() {
       ), 1);
     }
 
-    const headers = withAttribution({
+    const headers = withMessageHeaders(withAttribution({
       "X-MaaS-Entry-Surface": "DIRECT_API",
       "X-MaaS-Client-Name": MAAS_CLIENT_NAME,
       "X-MaaS-Client-Version": readSkillVersion(),
-    });
+    }));
     const r = await httpJson("POST", st.submitUrl, {
       body: { challengeToken: st.challengeToken, attempt: Number(st.attempt), answer },
       cookies: st.cookies,
@@ -984,7 +995,7 @@ async function main() {
       const keyName = a["new-key-name"] && a["new-key-name"] !== true ? a["new-key-name"] : payload.apiKeyName;
       const keyRemark = a["new-key-remark"] && a["new-key-remark"] !== true
         ? a["new-key-remark"]
-        : "由深知可信搜索按用户要求重新生成";
+        : "由 SkillHub 深知可信搜索按用户要求重新生成";
       const { result, apiKey } = await createNewApiKey(
         a["open-base"] && a["open-base"] !== true ? a["open-base"] : DEFAULT_OPEN_BASE,
         data.apiKey,

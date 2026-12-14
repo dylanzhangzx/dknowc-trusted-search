@@ -259,6 +259,9 @@ def _to_article(item: Dict[str, Any], default_key: str = "") -> Dict[str, Any]:
     # 才有，部分覆盖）。中文键优先、英文键垫底，全部缺键时行为不变
     if _first_value(item, "文号", "发文字号", "doc_number", "writtenText"):
         article["文号"] = _first_value(item, "文号", "发文字号", "doc_number", "writtenText")
+        # 兼容别名（2026-12-11）：合并产物历史上只写「文号」，下游若按「发文字号」读取会拿到 null；
+        # 同时输出两个键，渲染/入口两处消费方都不受影响（render 优先 文号，build_trace_input 用 发文字号）。
+        article["发文字号"] = article["文号"]
     # 检索通道透传（1.5.0）：检索脚本在产物文章级打的 检索通道 标注，渲染按接口通道拆分计数
     if _first_value(item, "检索通道", "channel"):
         article["检索通道"] = _first_value(item, "检索通道", "channel")

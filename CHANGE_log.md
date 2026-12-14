@@ -1,5 +1,11 @@
 # 更新日志
 
+## 1.8.10-skills-sh - 2026-12-11（#223 原文上报 + 检索分级按实测校准 + 要素自检）
+
+- 同步母版 1.8.10：#223 原文上报（messageId/originalInput ≤32KiB、204、3s 非阻塞、回读一致）；业务头统一 `X-MaaS-Message-Id`/`X-MaaS-Tool-Call-Id`/`X-Dknowc-Attribution`。
+- 检索分级实测校准（单地域单事项 单路+5要素自检≤3轮；层级/认定 ≤5轮；≥2 地名/对比 深搜；兜底自动升级）；新增 `check_elements.py`/`geo_area.py`，`trusted_search.py` 自动补 `--service-area`。
+- `merge_search_results.py` 同时输出 `文号` 与 `发文字号`。
+
 ## 1.8.9-skills-sh - 2026-12-10（修复 frontmatter 事故；承接 1.8.8）
 
 - 修复 1.8.8 的 `SKILL.md` frontmatter 事故：「当前内核 1.0.6」说明段曾误插入 frontmatter（平台解析 YAML 失败），已移回正文「报告内核」下；frontmatter 除 version 外未动。
