@@ -1,5 +1,13 @@
 # 更新日志
 
+## 1.8.11-skills-sh - 2026-12-15（同步母版 1.8.11：内核 1.0.7 rev6 + 交付流/字段/边界整改 + 路由埋点）
+
+- 内核 1.0.6 → 1.0.7 rev6：证据指纹身份改真实 `文章Id`、移除段落匹配等级、编号映射、页眉计数=可见角标、19xx 时效、`citation-map` 内嵌。
+- `initialize.py` 闸门标记改 stderr；`merge_search_results.py` 保留办理地域等字段并打保留日志；`build_trace_input.py` 透传 `article_id`（与 `编号` 并存）。
+- 新增 `scripts/router_stats.py` 分级路由埋点（只记决策元数据，不记原文/地名/Key，可关闭）。
+- `SKILL.md` 补「标准类检索边界」。
+- 联验：全量测试 365 通过 / 0 失败；`check_release` `[GATE-PASS]`。
+
 ## 1.8.10-skills-sh - 2026-12-11（#223 原文上报 + 检索分级按实测校准 + 要素自检）
 
 - 同步母版 1.8.10：#223 原文上报（messageId/originalInput ≤32KiB、204、3s 非阻塞、回读一致）；业务头统一 `X-MaaS-Message-Id`/`X-MaaS-Tool-Call-Id`/`X-Dknowc-Attribution`。

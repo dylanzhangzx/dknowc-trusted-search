@@ -95,13 +95,14 @@ def main() -> int:
           "api_key_missing" in nk["search_blocking_issues"] and nk["blocking_issues"] == [],
           f"{nk['search_blocking_issues']} / {nk['blocking_issues']}")
     check("无 Key：guide_message 非 null", isinstance(nk["guide_message"], str) and nk["guide_message"])
-    check("G-0 成功即打：search 不可用仍打标记", "[GATE-PASS] initialize" in no_key.stdout)
+    # 2026-12-15 起：闸门标记改走 stderr（stdout 只留 JSON，避免污染调用方解析）
+    check("G-0 成功即打：search 不可用仍打标记", "[GATE-PASS] initialize" in no_key.stderr)
     check("标记文案为「执行完成」（与「成功即打」语义一致）",
-          "[GATE-PASS] initialize: 执行完成" in no_key.stdout and "环境就绪" not in no_key.stdout)
-    check("标记只在 stdout，stderr 无标记",
-          "[GATE-PASS]" not in no_key.stderr and "[GATE-PASS]" not in with_key.stderr,
-          f"stderr={no_key.stderr[:60]!r}")
-    check("stdout 的 JSON 可解析（JSON 在标记之前）", isinstance(nk, dict) and nk.get("api_key_env") == "DKNOWC_API_KEY")
+          "[GATE-PASS] initialize: 执行完成" in no_key.stderr and "环境就绪" not in no_key.stderr)
+    check("stdout 只有 JSON、不含标记",
+          "[GATE-PASS]" not in no_key.stdout and "[GATE-PASS]" not in with_key.stdout,
+          f"stdout={no_key.stdout[-60:]!r}")
+    check("stdout 的 JSON 可直接解析", isinstance(nk, dict) and nk.get("api_key_env") == "DKNOWC_API_KEY")
 
     # —— 场景 C：G-1 未知参数必须报错、exit 2、不打标、不输出 JSON ——
     unknown = run(extra_args=["--乱写参数"])

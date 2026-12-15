@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """分级路由配套测试（2026-12-11）：地名识别 / 要素自检 / 自动补地域 / merge 文号别名。"""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -134,6 +135,49 @@ def main() -> int:
     check("未标地域 1", groups["未标地域"] == 1, groups)
     zero = geo_area.classify_regions([{"办理地域": "中国"}], "北京市")
     check("本地 0 → national_note", zero["local_is_zero"] and "国家层面口径" in zero["national_note"], zero)
+
+
+    print("[9] merge 保留「办理地域」（2026-12-15 反馈修复）")
+    a1["content"]["data"]["检索文章"][0]["办理地域"] = "北京市"
+    f1.write_text(json.dumps(a1, ensure_ascii=False), encoding="utf-8")
+    mdir2 = tmp / "merge2"
+    subprocess.run([sys.executable, str(SKILL / "scripts/merge_search_results.py"),
+                    "--input", str(f1), "--search-key", "测试路", "--run", str(mdir2), "--output", "merged.json"],
+                   capture_output=True, text=True)
+    merged2 = json.loads((mdir2 / "merged.json").read_text(encoding="utf-8"))["content"]["data"]["检索文章"]
+    check("merge 保留 办理地域", merged2[0].get("办理地域") == "北京市", merged2[0].get("办理地域"))
+
+    print("[9b] build_trace_input 透传 文章Id（article_id 与 编号 并存，2026-12-15）")
+    a1["content"]["data"]["检索文章"][0]["文章Id"] = "c5bcbccab1afe50d78e35d2b57f8aad0"
+    f1.write_text(json.dumps(a1, ensure_ascii=False), encoding="utf-8")
+    mdir3 = tmp / "merge3"
+    subprocess.run([sys.executable, str(SKILL / "scripts/merge_search_results.py"),
+                    "--input", str(f1), "--search-key", "测试路", "--run", str(mdir3), "--output", "merged.json"],
+                   capture_output=True, text=True)
+    bdir = tmp / "bti"
+    subprocess.run([sys.executable, str(SKILL / "scripts/build_trace_input.py"),
+                    str(mdir3 / "merged.json"), "--run", str(bdir), "--output", "t.json"],
+                   capture_output=True, text=True)
+    mats = json.loads((bdir / "t.json").read_text(encoding="utf-8"))["materials"]
+    check("materials 带 article_id", mats[0].get("article_id") == "c5bcbccab1afe50d78e35d2b57f8aad0", mats[0].get("article_id"))
+    check("materials 仍带 编号（角标用）", bool(mats[0].get("编号")), mats[0].get("编号"))
+    check("article_id ≠ 编号", str(mats[0].get("article_id")) != str(mats[0].get("编号")), (mats[0].get("article_id"), mats[0].get("编号")))
+
+    print("[10] 路由埋点（router_stats）")
+    import router_stats
+    state = tmp / "router_stats.jsonl"
+    os.environ["DKNOWC_ROUTER_STATS_PATH"] = str(state)
+    os.environ.pop("DKNOWC_ROUTER_STATS", None)
+    router_stats.log(route="trusted", action="search", is_local=True, topics_count=1,
+                     areas_count=1, area_source="auto", query_len=12)
+    line = json.loads(state.read_text(encoding="utf-8").strip().splitlines()[-1])
+    check("埋点字段齐全", {"ts", "route", "action", "is_local", "topics_count", "area_source"} <= set(line), line)
+    check("埋点不含原文/地名值", not any(k in line for k in ("query", "area_name", "content")), line)
+    os.environ["DKNOWC_ROUTER_STATS"] = "0"
+    router_stats.log(route="x", action="y")
+    n_before = len(state.read_text(encoding="utf-8").strip().splitlines())
+    check("开关关闭后不写", n_before == 1, n_before)
+    os.environ.pop("DKNOWC_ROUTER_STATS"); os.environ.pop("DKNOWC_ROUTER_STATS_PATH")
 
     print(f"\n{'全部通过' if not FAILS else '失败项: ' + ', '.join(FAILS)}")
     return 1 if FAILS else 0

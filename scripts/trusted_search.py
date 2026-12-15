@@ -447,8 +447,19 @@ def main() -> None:
     try:
         import geo_area
         _cls = geo_area.classify(args.query)
+        def _stat(action, area_source="none", areas_count=None):
+            try:
+                import router_stats
+                router_stats.log(route="trusted", action=action, is_local=_cls.get("is_local"),
+                                 topics_count=len(_cls.get("topics") or []),
+                                 areas_count=areas_count, area_source=area_source,
+                                 query_len=len(args.query or ""))
+            except Exception:
+                pass
+
         if args.national:
-            args.service_area = ""
+            args.service_area = "";
+            _stat("search", "national")
         elif args.service_area:
             _ok, _val = geo_area.normalize_area(args.service_area)
             if not _ok:
@@ -460,12 +471,15 @@ def main() -> None:
                     sys.exit(2)
             else:
                 args.service_area = _val
+                _stat("search", "explicit")
         elif _cls.get("multi_area"):
             print("错误：问题含多个地域，请逐地各发一次（不要传数组多值）", file=sys.stderr)
+            _stat("multi_area", "auto")
             sys.exit(2)
         elif _cls.get("is_local") and _cls.get("first_area") and not args.no_auto_area:
             args.service_area = _cls["first_area"]
             print(f"提示：已从问题自动识别办理地域「{args.service_area}」", file=sys.stderr)
+            _stat("search", "auto", areas_count=len(_cls.get("areas") or []))
         elif _cls.get("need_ask_area") and not args.no_ask:
             import json as _json
             print(_json.dumps({
@@ -474,6 +488,7 @@ def main() -> None:
                 "topics": _cls.get("topics"),
                 "note": "属地事项但问题未给地名：先反问一次，拿到地名再检索；用户答「全国/都行」时加 --national。",
             }, ensure_ascii=False, indent=2), file=sys.stderr)
+            _stat("ask_once", "none")
             sys.exit(4)
     except SystemExit:
         raise

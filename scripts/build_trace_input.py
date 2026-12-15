@@ -34,6 +34,17 @@ def enrich_materials(materials: List[Dict[str, Any]],
     """把接口文章的发文机构展示口径写入通用材料（materials 与 articles 一一对应）。"""
     for material, article in zip(materials, articles):
         agency, _data_source, _issuer, is_policy = source_identity(article)
+        # 证据指纹身份键（2026-12-15）：`编号`（= id，用于角标）与真实 `文章Id` 必须并存。
+        # 内核按 `article_id` 计算指纹（无 URL 时兜底区分材料）；此前 materials 只带 编号，
+        # 导致「序号 vs 文章Id」两侧永不相等（恒 stale）。不要把 article_id 写成 编号。
+        _article_id = ""
+        for _key in ("文章Id", "articleId", "article_id"):
+            _v = article.get(_key)
+            if _v not in (None, "", [], {}):
+                _article_id = str(_v).strip()
+                break
+        if _article_id:
+            material["article_id"] = _article_id
         if agency:
             material["发布机构"] = agency
         if is_policy:

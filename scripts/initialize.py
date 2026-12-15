@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""深知可信搜索 public 版初始化检查。
+"""深知可信搜索 SkillHub / WorkBuddy public 版初始化检查。
 
 API Key 读取：优先进程环境变量 DKNOWC_API_KEY，缺失时从本机专用配置文件
 ~/.config/dknowc/api_key 读取（不读取、不改写任何 shell 配置文件）
@@ -460,9 +460,10 @@ def main():
 
     # 跨平台闸门标记（1.8.3；契约 v2 §2.2 D-1a「成功即打」）：脚本正常执行完（exit 0）就打标，
     # 不论 ready / search_ready 真假。标记只证明脚本执行成功；环境是否就绪以 JSON 的
-    # ready / search_ready 为准（见 SKILL.md「命令约定（跨平台）」）。标记流：stdout（本线既定）。
+    # ready / search_ready 为准（见 SKILL.md「命令约定（跨平台）」）。标记流：stderr（2026-12-15 起；stdout 只留 JSON）。
     # 文案固定为「执行完成」（5 线统一，2026-12-10）——不得写「环境就绪」，否则与「成功即打」语义矛盾。
-    print("[GATE-PASS] initialize: 执行完成")
+    # 2026-12-15：标记改走 stderr——stdout 只留 JSON，避免污染调用方解析。
+    print("[GATE-PASS] initialize: 执行完成", file=sys.stderr)
 
 
 if __name__ == "__main__":

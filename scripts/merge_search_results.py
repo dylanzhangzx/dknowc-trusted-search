@@ -230,6 +230,10 @@ def _apply_citability(article: Dict[str, Any]) -> None:
         article["不可引用原因"] = "接口未返回可引用的正文段落"
 
 
+# 合并前源文章收集（用于「字段保留/丢弃」日志）；每次 main 开头清空。
+_INPUT_ARTICLES: list = []
+
+
 def _to_article(item: Dict[str, Any], default_key: str = "") -> Dict[str, Any]:
     """把深度产物条目/可信产物条目归一为检索文章字段（渲染器 source_from_article 契约）。"""
     article = {
@@ -262,6 +266,28 @@ def _to_article(item: Dict[str, Any], default_key: str = "") -> Dict[str, Any]:
         # 兼容别名（2026-12-11）：合并产物历史上只写「文号」，下游若按「发文字号」读取会拿到 null；
         # 同时输出两个键，渲染/入口两处消费方都不受影响（render 优先 文号，build_trace_input 用 发文字号）。
         article["发文字号"] = article["文号"]
+    # 字段透传（2026-12-15）：此前合并只留白名单字段，「办理地域」被丢弃——
+    # 结果无法做本地/全国三分（地域识别与审核核对都依赖它）。同步带上 生效日期/文件标签/文章Id。
+    for _key in ("办理地域", "region", "area"):
+        _v = item.get(_key)
+        if _v not in (None, "", [], {}):
+            article["办理地域"] = _v
+            break
+    for _key in ("生效日期", "effectDate", "effectiveDate"):
+        _v = item.get(_key)
+        if _v not in (None, "", [], {}):
+            article["生效日期"] = _v
+            break
+    for _key in ("文件标签", "fileTags"):
+        _v = item.get(_key)
+        if _v not in (None, "", [], {}):
+            article["文件标签"] = _v
+            break
+    for _key in ("文章Id", "articleId", "id"):
+        _v = item.get(_key)
+        if _v not in (None, "", [], {}):
+            article["文章Id"] = _v
+            break
     # 检索通道透传（1.5.0）：检索脚本在产物文章级打的 检索通道 标注，渲染按接口通道拆分计数
     if _first_value(item, "检索通道", "channel"):
         article["检索通道"] = _first_value(item, "检索通道", "channel")
@@ -306,6 +332,7 @@ def _collect_route(input_path: Path, search_key: str,
     if isinstance(search_articles, list):
         for item in search_articles:
             if isinstance(item, dict):
+                _INPUT_ARTICLES.append(item)
                 _a = _to_article(item, search_key or "本次检索")
                 if route_idx >= 0:
                     _a["_route_idx"] = route_idx  # 每路调用增量统计用（1.6.0），输出前剥离
@@ -344,6 +371,7 @@ def main() -> None:
     by_key: Dict[str, Dict[str, Any]] = {}
     total_in = 0
 
+    _INPUT_ARTICLES.clear()
     for _ri, (input_path_str, key) in enumerate(zip(args.input, keys)):
         try:
             raw_path = resolve_input_path(input_path_str, run_dir, {".json"})
@@ -423,6 +451,13 @@ def main() -> None:
             if isinstance(_ri, int) and 0 <= _ri < len(call_stats):
                 call_stats[_ri]["new_articles"] += 1
     merged = list(by_key.values())
+    try:
+        _in_region = sum(1 for _a in _INPUT_ARTICLES if _a.get("办理地域"))
+        _out_region = sum(1 for _a in merged if _a.get("办理地域"))
+        print(f"[merge] 办理地域：输入 {_in_region} 篇有值 / 合并后 {_out_region} 篇保留"
+              f"（合并 {len(merged)} 篇）", file=sys.stderr)
+    except Exception:
+        pass
 
     # —— 近似重复去重（句子指纹，1.5.0）——
     # 搜索接口对同一篇文章常返回多个标题变体条目，上面的"标题+URL"双键去重会漏掉，

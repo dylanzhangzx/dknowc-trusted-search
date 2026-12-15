@@ -380,10 +380,20 @@ def main() -> None:
         try:
             import geo_area
             _cls = geo_area.classify(args.question)
+            def _stat(action, area_source="none"):
+                try:
+                    import router_stats
+                    router_stats.log(route="deep", action=action, is_local=_cls.get("is_local"),
+                                     topics_count=len(_cls.get("topics") or []),
+                                     query_len=len(args.question or ""))
+                except Exception:
+                    pass
+
             if _cls.get("need_ask_area") and not args.area:
                 import json as _json
                 print(_json.dumps({"action": "ask_once", "user_message": geo_area.ASK_ONCE_TEXT,
                                    "topics": _cls.get("topics")}, ensure_ascii=False, indent=2), file=sys.stderr)
+                _stat("ask_once")
                 raise SystemExit(4)
         except SystemExit:
             raise
