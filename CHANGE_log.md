@@ -1,98 +1,169 @@
+## [1.8.13] - 2026-12-23（快修：DW-0567 merge 丢长稿 + 内核 1.0.9 收编 DW-0489）
+
+- **内核 1.0.8 → 1.0.9（rev2）**：收编 `render_trace_html.has_checkable_element()` 的 DW-0489 修复——给 `valid_ids` 且证据里出现 `[n]` 时**至少一个必须命中本次材料集合**；集合外编号且无一命中 → 不再被「第X条/文号」绕过，直接 `evidence_missing`（`exit 13`）。其余 4 脚本同 1.0.8；`--contract` → `kernel_version=1.0.9`、`since=1.0.5`、`defaults_changed=[]`。
+- **DW-0567（P1）合并器丢已召回独有正文**：`merge_search_results.py`「段内污染段去重」为超集判定加**“像标题”前置条件**——只有多出部分 ≤40 字且不含 `。；;！!？` 才判污染超集（丢长段）；否则长段是合法长稿（短段是真子集）→ **保留长段、丢短段**。修复前：同文短段 311 字 + 长段 401 字双路合并 → 只剩 311 字（丢「四、」「五、」和实施日期，正反序均丢）；修复后：1 段 **401 字**，正反序、单路均保留。新增回归 `tests/test_merge_superset_longtext.py`（11 项）。
+- *（1.8.12 已含、本次合并保留）*：内核 1.0.8 S9 输出路径收敛（`--output` 必须落在 run 目录内）；10 渠道内容统一；`displayName`；`skills-sh` → **github**（目录/attribution/包名/注释）；`attribution.channel`、`DEFAULT_CHANNEL` 等必需差异保留。
+- **maas 包顶层目录 = SKILL.md 的 slug**：`dknowc-trusted-search-maas/` → **`dknowc-trusted-search/`**（平台校验要求；内容不动）。
+- 回归：全量测试 + 新回归；`check_release` GATE-PASS；两次打包同 SHA；包内 DW 0 命中。
+
+## [1.8.12] - 2026-12-18（内核升 1.0.8：S9 输出路径收敛 / run 目录之外 --output 一律拒绝）
+
+- **内核继承 1.0.7 rev6 → 1.0.8**（`bc00e98047f160d37415553ffb857ca748b289b71c2079cae21baeddd1f1e31e` / 294,553 B；母版批放行回执 K-2026-12-18-1.0.8）。
+  - **唯一行为变化（S9）**：`--output` 必须落在**允许根**内——有 `--run` 时＝run 目录；无 `--run` 时＝当前工作目录；`../` 逃逸、run 外绝对路径、指向 run 外的软链 → **exit 2，不建目录、不写文件**。输入路径规则未变。
+  - 变更脚本：`run_paths.py`（允许根 `is_within` 收敛）、`build_report_input.py`（删自带解析，改调共享 `resolve_output_path`）、`render_trace_html.py`（help/注释/版本号）；`trust_digest.py`、`chart_embed.py` 与 1.0.7 相同。
+  - `--contract`：`kernel_version=1.0.8`、`compat.since=1.0.5`、`defaults_changed=[]`；5 脚本 SHA 与升级包一致。
+- **文档同型句改口径**：`SKILL.md` 运行目录段——「脚本会拒绝把 `--run` 或绝对 `--output` 指向 Skill 安装目录」→「**输出必须收敛在 run 目录内**（有 `--run` 时允许根＝run 目录，无 `--run` 时＝当前工作目录；越界 exit 2）；也不得写进 Skill 安装目录」。
+- 既有 `--run "$RUN" --output "相对名"` / `$RUN/x.html` 用法不受影响；`check_release`、全量测试通过后重打包。
+
+## [1.8.11] - 2026-12-15（内核 1.0.7 rev6 + 交付流/字段/边界三处整改 + 路由埋点）
+
+- **内核继承 1.0.6 → 1.0.7（rev6 定稿 `dfaab5902bade0016ede1d131e26ec19435eb6547c54a4df7ee94989d5cba92a` / 293,356 B）**：① **证据指纹身份键改为真实 `文章Id`**（`article_id`），`id` 只作角标展示——此前指纹误用重排后的角标号，导致「材料换序/无 URL」时恒判 stale（rev4/rev5 未根治）；② 段落级「匹配等级」徽标彻底移除；③ 自检/核验记录编号按「输入编号→报告编号」映射改写（R-1）；④ 页眉声明数改为页面实际可点击角标数（R-5）；⑤ `parse_year_month` 支持 19xx（1999 年材料不再被丢）；⑥ 报告内嵌 `<script id="citation-map">`（输入编号→报告编号，未引用材料给面板锚点）；⑦ 分阶段产品显示「4/4（本阶段 4 项）」。`compat.since` 仍 1.0.5、退出码不变、`defaults_changed=[]`。
+- **交付流整改**：`initialize.py` 闸门标记 `[GATE-PASS] initialize: 执行完成` 改走 **stderr**（stdout 只留 JSON，避免污染调用方解析）。
+- **字段整改**：`merge_search_results.py` 保留 `办理地域/生效日期/文件标签/文章Id`（此前合并丢「办理地域」，导致本地/全国三分失败）；合并后输出 `[merge] 办理地域：输入 N 篇有值 / 合并后 M 篇保留` 日志；`build_trace_input.py` 把接口 `文章Id` 透传为 materials 的 `article_id`（与角标用 `编号` **并存、不覆盖**），与内核指纹口径闭合。
+- **新增分级路由埋点** `scripts/router_stats.py`：只记 `ts/route/action/is_local/topics_count/areas_count/area_source/area_gap/query_len`，**不记用户原文、不记地名具体值、不记 Key**；落盘 `~/.config/dknowc/router_stats.jsonl`，`DKNOWC_ROUTER_STATS=0` 可关闭；**不影响检索与指纹**（实测开关前后 materials 逐字节一致、`evidence_digest` 相同）。
+- **文档**：`SKILL.md` 新增「标准类检索的边界」（标准全文/现行版本不在本库，引导官方平台核对，不得用引用片段冒充原文）。
+- **联验**：内核 1.0.7 清单 A1-A7 / B1-B3 / C1-C2 / D1-D4 / E1-E2 / F1-F2 全过（材料换序指纹不变、无 URL 换文章必 stale、三种易中招答案均 `stale_reason=''`、强制 7→1 重排、19xx 时效、citation-map 对应）；全量测试 365 通过 / 0 失败；`check_release` `[GATE-PASS]`。
+
+## [1.8.10] - 2026-12-11（新增 #223 用户原文上报：input-capture v1 契约）
+- **检索分级按实测校准（2026-12-11）**：`SKILL.md` 「检索执行规则」新增**分级路由表**——① 单地域单事项：单路 + 首轮带 `--service-area` + 5 要素自检（≤3 轮）；② 层级/资质认定：单路 ≤5 轮（本地→细则→渠道→额度→兜底），仍缺则升级深搜；③ ≥2 地名/对比：直接深搜；④ 深度意图：深搜；⑤ 兜底：①② 轮数用尽仍缺要素 → 自动升级深搜。附实测依据：单路+补搜 vs 深搜 = 2.82/3.12/5.04/7.89 s vs 16.63/23.43/21.60/95.13 s（平均快 **8.3×**）；且单地域/时效/层级三类深搜**并不更全**（个税：深搜缺"材料"、单路 5/5），仅多对象对比深搜明显更全（192 vs 132 篇）。
+- **新增 `scripts/geo_area.py`**：问题内中国省级/地市地名识别（保守匹配、避免误捕"中国"），支持 `is_multi_area()`（≥2 地名或含对比词）。
+- **新增 `scripts/check_elements.py`**：5 要素自检（条件/额度/材料/渠道/时效）+ `area_gap` 判定 + 定向补搜 `suggestions`；**退出码 3 = 有缺口**，供 Agent 每轮检索后自动补搜/升级。
+- **`scripts/trusted_search.py`**：默认**从问题自动识别地名并补 `--service-area`**（`--no-auto-area` 可关；≥2 地名不自动补，属多对象场景）。
+- **`scripts/merge_search_results.py`**：合并产物同时输出 `文号` 与 `发文字号` 两键（此前只写 `文号`，下游若按 `发文字号` 读取会拿到 null；渲染/入口两处消费方均兼容）。**实测 1.8.10 合并后 `发文字号` 24/36 有值、渲染卡头正常显示文号，无 1.6.0 的 null 缺陷**；另发现 `policyFiles.writtenText` 在本批 policy 产物中为空（17 篇 0 值），故文号显示依赖文章级字段。
+- **新增测试** `tests/test_geo_and_elements.py`（地名识别/多地名、area_gap 正反例、自动补地域、`--no-auto-area`、merge 文号双键）。
+
+
+- **新增 `scripts/input_capture.py`**：按平台方 2026-12-11 定稿契约上报用户原始问题——必填 `messageId`+`originalInput`（**不是 content**）、选填 `conversationId`/`source`/`channel`、**禁带** `toolCallId`/`createdAt`/`interfaceName`/`truncated`（多带 400）；`originalInput` UTF-8 ≤ 32 KiB（超限**跳过、不截断**）、整包 ≤ 64 KiB；成功码 **204**；**3 秒超时/失败只记本地状态、不阻塞检索**；日志**不记原文、不记 Key**。含 `--lookup` 回读（200 + 逐字一致 + `Cache-Control: no-store`）。
+- **`scripts/attribution.py`**：新增 messageId/toolCallId 助手（`new_message_id`/`new_tool_call_id`/`is_valid_message_id`/`current_message_id`/`build_maas_headers`）与 `X-MaaS-Message-Id`、`X-MaaS-Tool-Call-Id` 头常量；messageId 走 `DKNOWC_MESSAGE_ID`（每条用户消息一次、重试复用）。
+- **`scripts/trusted_search.py` / `scripts/deep_query.py`**：业务请求头统一由 `build_maas_headers()` 生成（attribution + Message-Id + Tool-Call-Id）；发起检索前**自动 best-effort 上报**原文（`DKNOWC_INPUT_CAPTURE=0` 可关，`--dry-run` 不上报）。
+- **`scripts/register_key.mjs`**：注册链路同样带 `X-MaaS-Message-Id` / `X-MaaS-Tool-Call-Id`（与检索共用同一 messageId）。
+- **新增测试** `tests/test_input_capture.py`（全离线 mock server，9 组契约断言：字段白名单、禁带字段、头部、32 KiB 跳过、断网非阻塞、回读一致、ID 校验、开关、头集合）。
+- **验证**：本地联验（合成输入「测试用：…」）出 204 与回读逐字一致；全量测试通过；`check_release` `[GATE-PASS]`。
+
+## [1.8.9] - 2026-12-10（修复 1.8.8 frontmatter 事故 + 新增出包 YAML 自检；承接 1.8.8 全部内容）
+
+- **修复（1.8.8 事故）**：1.8.8 给 10 个渠道做母版 delta 时，「**当前内核：1.0.6**」整段说明被误插入 `SKILL.md` 的 **YAML frontmatter 内**（第 2 行），导致 `SKILL.md` frontmatter 非法、平台解析失败——**ModelScope 绑定包时报 `UploadedFileInvalid: failed to parse SKILL.md YAML frontmatter` 才发现**。本版已把该段落移回正文「报告内核」标题下；**frontmatter 未做任何其它改动**（仅 version 1.8.8 → 1.8.9）。
+- **新增出包自检（针对本事故）**：`check_release.py` 增加「SKILL.md frontmatter 必须是合法 YAML 且能读出 name/description/version」闸门——① frontmatter 结构校验（首行 `---`、闭合、顶层字段形如 `key: value`、**禁止 `**…**`/`#`/列表等正文行混入**）；② 若环境有 PyYAML 则再做 `yaml.safe_load` 真解析；③ 必填键存在性（`name`、`description`、`version` 或 `metadata.version`）。命中即 FAIL。
+- **承接 1.8.8 全部内容（不变）**：内核 1.0.6（rev2 `98238b65…d0ce5`；DW-0254 段落匹配等级徽标 / 报告头补待复核数）、initialize 交付契约统一（13 键 / `ready` 与 `search_ready` 拆分 / `registration_ready` / 成功即打且文案「执行完成」/ 未知参数 exit 2）、空 query 预校验、内部台账编号闸门（前后界断言）。
+- **1.8.8 处置口径**：1.8.8 **未正式发布完毕**（虾评上线的是修复前包、其余渠道未全部发出），**已被 1.8.9 取代**；1.8.8 的 12 个产物移入 `_archive/` 留档（SHA 记 `PACKAGE_HISTORY.md`），不再交付。
+- **验证**：12 个产物逐包 YAML 自检通过（name/description/version 可读）；14 个测试文件 **365 通过 / 0 失败**；12 目录 `check_release` `[GATE-PASS]`；`--contract` = 内核 1.0.6；两次打包 SHA 相同；包=源。
+
 # 更新日志
 
-## 1.8.11-skills-sh - 2026-12-15（同步母版 1.8.11：内核 1.0.7 rev6 + 交付流/字段/边界整改 + 路由埋点）
+## [1.8.8] - 2026-12-10（内核 1.0.6 + 交付契约统一 + 空 query 预校验 + 内部台账编号闸门）
 
-- 内核 1.0.6 → 1.0.7 rev6：证据指纹身份改真实 `文章Id`、移除段落匹配等级、编号映射、页眉计数=可见角标、19xx 时效、`citation-map` 内嵌。
-- `initialize.py` 闸门标记改 stderr；`merge_search_results.py` 保留办理地域等字段并打保留日志；`build_trace_input.py` 透传 `article_id`（与 `编号` 并存）。
-- 新增 `scripts/router_stats.py` 分级路由埋点（只记决策元数据，不记原文/地名/Key，可关闭）。
-- `SKILL.md` 补「标准类检索边界」。
-- 联验：全量测试 365 通过 / 0 失败；`check_release` `[GATE-PASS]`。
+- **内核继承 1.0.5 → 1.0.6（rev2 定稿）**：`render_trace_html.py` 更新为 `98238b6530b0505a010cdb537498f8de6cee459ee9a468163390aa16d2de0ce5`（211,912 B；内核基准包 `溯源核验报告生成器-v1.0.6.zip` = `6e54820f74ab29bba98d4e40792191df454f3ff9a51a1a82de0d73a1c4b47a5e` / 289,052 B），其余 4 个内核脚本与 1.0.5 逐字节相同。内容：DW-0254 段落级「匹配等级」徽标（S/I/P/R，取值无法识别不渲染）+ 徽标补待复核数。判定链/退出码/配置/默认值无变化，`compat.since` 仍 1.0.5（正常）。**rev1（`0bf6ffad…` / 211,831 B）作废**——其 CSS 注释含内部台账编号会随产物分发。
+- **initialize 契约统一（A 方案 / DW-0253）**：输出契约 13 个必选键齐全（新增 `search_blocking_issues`、`gate_pass`；`ready` 与 Key 解耦，检索可用性改由 `search_ready` 表达）；新增 `registration_ready`（node 可用 ∧ `register_key.mjs` 存在，只作提示、不入阻断）；`[GATE-PASS]` 改为**成功即打**且文案统一为 `[GATE-PASS] initialize: 执行完成`（不再写「环境就绪」，避免与「成功即打」矛盾）；未知参数/位置参数**报错 exit 2**、不打标记、不输出 JSON。
+- **空 query 预校验**：`trusted_search.py` / `deep_query.py` 在参数解析后即拦空串与全空格（exit 2、不发请求、不耗额度）。
+- **内部台账编号闸门（新增，`check_release.py`）**：`INTERNAL_LEDGER_PATTERN = re.compile(r"(?<![A-Za-z0-9])DW-\d{4}(?!\d)")`——前后界断言版，覆盖 `DW-0269④` 带圈号形态；`SKILL.md` 也在扫描范围，命中即 FAIL；`tests/`、`official-docs/` 豁免，`CHANGE_log.md` 由既有跳过表豁免。同时清理 `SKILL.md`/脚本文案与注释中的既有台账编号（产物 DW 命中 0）。
+- **验证**：14 个测试文件 **365 通过 / 0 失败**；`check_release` `[GATE-PASS]`；`--contract` → `kernel_version=1.0.6`、`render_trace_html.py` SHA 与内核基准一致；黄金样例 1.0.5→1.0.6 双版本 diff 仅四类（CSS 块 / 等级徽标 26 个 / pending 徽标文案 / 时间戳），归一后逐字节一致；12 个渠道/母版目录 5/5 内核 SHA 一致、打包确定性（同内容两次打包 SHA 相同）。
+- **渠道**：母版 + 10 个渠道包重出 1.8.8；华为-智果园渠道另记（保留产品介绍版正文与 H1 去后缀、无自检升级能力）。
 
-## 1.8.10-skills-sh - 2026-12-11（#223 原文上报 + 检索分级按实测校准 + 要素自检）
+## 内核继承 - 2026-12-10（报告内核 1.0.5 → 1.0.6；源码级，未打包）
 
-- 同步母版 1.8.10：#223 原文上报（messageId/originalInput ≤32KiB、204、3s 非阻塞、回读一致）；业务头统一 `X-MaaS-Message-Id`/`X-MaaS-Tool-Call-Id`/`X-Dknowc-Attribution`。
-- 检索分级实测校准（单地域单事项 单路+5要素自检≤3轮；层级/认定 ≤5轮；≥2 地名/对比 深搜；兜底自动升级）；新增 `check_elements.py`/`geo_area.py`，`trusted_search.py` 自动补 `--service-area`。
-- `merge_search_results.py` 同时输出 `文号` 与 `发文字号`。
+- **来源**：上游「溯源核验报告生成器」内核 1.0.6 升级包（`内核1.0.6-升级包-20261210.md`，§2 的 SHA 为唯一准据）。
+- **改动**：5 个内核脚本中**只有 `render_trace_html.py` 变化**（208,050 B → **211,912 B**；**`98238b6530b0505a010cdb537498f8de6cee459ee9a468163390aa16d2de0ce5`**，rev2 定稿），其余 4 个与 1.0.5 逐字节相同；**本产品无需任何产品侧适配**（不涉及 `--config` 键、不改 `render_gate.py`）。
+- **rev2 定稿（务必用这版）**：rev1（`0bf6ffad…` / 211,831 B）的内核版本与需求编号写在 **CSS 注释**里，会随渲染产出的 HTML 一起分发——实测 rev1 产物里 `DW-0254` 命中 1 处；rev2 把该注释改为描述性文案（「1.0.6（段落级匹配等级渲染）…」），**产物 `DW-*` 命中 0**。最终 SHA 以 `98238b65…d0ce5`（211,912 B）为准，旧 SHA 作废。
+- **内容**：DW-0254 段落级「匹配等级」徽标（S/I/P/R；取值无法识别不渲染、不参与排序与核验判定）+ DW-0134 报告头徽标补 pending 数（「已核验（N 项待复核）」）。**判定链 / 退出码 / 配置 / 默认值全部无变化**；`compat.since` 保持 1.0.5（正常，不代表没升上去）。
+- **验证**：5 个脚本 SHA 与升级包 §2 一致（母版 + 10 渠道副本 5/5）；`--contract` → `kernel_version=1.0.6`、`scripts_sha256` 5 值一致、`since=1.0.5`；黄金样例双版本渲染 diff 只出现允许的四类（`.mlv` CSS 块 / 26 个等级徽标 / pending 徽标文案 / 时间戳），归一化后 HTML 逐字节一致；母版全量测试 **365 通过 / 0 失败**、`check_release` `[GATE-PASS]`。
+- **状态**：**源码已升级；母版包与 10 个渠道包仍为 1.8.7（内核 1.0.5），未重打包**——按内核升级包 §6.3，未重打前**不得对外声称「已升级发布」**；随 1.8.8 打包/送审。
 
-## 1.8.9-skills-sh - 2026-12-10（修复 frontmatter 事故；承接 1.8.8）
+## [1.8.7] - 2026-12-08（继承内核 1.0.5：修复报告页眉泄漏产品域名与内部枚举 + 清空白名单配置）
 
-- 修复 1.8.8 的 `SKILL.md` frontmatter 事故：「当前内核 1.0.6」说明段曾误插入 frontmatter（平台解析 YAML 失败），已移回正文「报告内核」下；frontmatter 除 version 外未动。
-- 新增出包自检：`check_release.py` 校验 frontmatter 合法 YAML + 能读出 name/description/version。
-- 承接 1.8.8：内核 1.0.6（rev2）、initialize 13 键契约、空 query 预校验、内部台账编号闸门。
-- 1.8.8 未正式发布完毕、已被 1.8.9 取代（1.8.8 包移入 `_archive/`）。
+**动机**：内核 1.0.4 在本机实测中暴露缺陷——每份溯源报告页眉都打印「生效策略 ｜ 官方信源白名单：mpfa.org.hk ｜ 白名单模式：replace ｜ 引用严格模式：开」，其中 `mpfa.org.hk` 为香港强积金局域名（法律产品早期默认值）、`replace` 为内部枚举；该默认值来自内核内置，与产品业务无关。1.0.4 因此作废，上游重出 1.0.5 并修复。本版为纯内核继承，产品业务逻辑零改动。
 
-## 1.8.8-skills-sh - 2026-12-10（同步母版 1.8.8：内核 1.0.6 + 交付契约统一 + 空 query 预校验 + 台账编号闸门）
+1. **内核脚本替换**：`render_trace_html.py` 由 1.0.4 → 1.0.5（逐字节一致）；`build_report_input.py` / `trust_digest.py` / `chart_embed.py` / `run_paths.py` 与 1.0.4 相同（SHA 未变）。
+2. **修复报告页眉泄漏**：删除核验单「生效策略 ｜ 官方信源白名单…｜ 白名单模式：replace ｜ 引用严格模式」整行；`replace` / `merge` 等内部枚举不再出现在任何用户可见文本（`verification["policy"]` 数据仍保留，供 `--contract` 与排障）。
+3. **清空白名单配置**：母版与 10 个在维护渠道的 `config/trace_report.config.json` 中 `official_host_allow` 统一由 `["mpfa.org.hk"]` 改为 `[]`（该值抄自内核旧示例，与可信搜索业务无关）；内核 1.0.5 同步删除内置默认值与传统 `OFFICIAL_HOST_ALLOW` 常量。
+4. **新增可选键 `official_org_allow`**（机构名白名单，默认 `[]`）：用于「标题/机构名是官方机构但链接非官方域名」的场景；本产品不配置，行为与默认一致。
+5. **参考清单已随内核提供**：内核 1.0.5 随包提供 `reference/official-sources-参考清单.md`（内地高频四类 + 港澳候选值，含验证方法与「待实测」标注）与 `reference/official_host_allow.example.json`；本产品当前白名单为空、未随包携带，如后续需要配置非 gov 官方来源，从内核包取参考值。
+6. **兼容性**：`*.gov` / `*.gov.cn` / `*.gov.hk` / `*.gov.mo` 自动判官方不变；本产品白名单清空后，非 gov 的香港/法定机构来源将从「公开网络·官方」改为「非官方来源」呈现——本产品业务不涉及香港法定机构来源，无实际影响。退出码语义不变（10–15）。
+7. **验证**：全量 14 个测试文件 **321 项通过 / 0 失败**；`check_release.py` `[GATE-PASS]`；`--contract` 返回 `kernel_version=1.0.5`、`official_host_allow_effective=[]`；真实渲染一次，报告内 **`mpfa` 与「生效策略」均 0 命中**。
 
-- 同步母版 `1.8.8`：内核 **1.0.5 → 1.0.6**（rev2 `98238b65…d0ce5`，其余 4 个内核脚本与 1.0.5 逐字节相同；内核基准包 `6e54820f…` / 289,052 B）；判定链/退出码/配置/默认值无变化（`compat.since` 仍 1.0.5）。
-- initialize 交付契约统一：13 个必选键（新增 `search_blocking_issues`/`gate_pass`）、`ready` 与 Key 解耦（检索可用性看 `search_ready`）、新增 `registration_ready`、`[GATE-PASS]` 成功即打且文案为「执行完成」、未知参数 exit 2。
-- 空 query 预校验（`trusted_search.py`/`deep_query.py`，空串与全空格 exit 2、不发请求）。
-- `check_release.py` 新增内部台账编号闸门（`(?<![A-Za-z0-9])DW-\d{4}(?!\d)`，覆盖带圈号形态；`SKILL.md` 也在扫描范围）。
-- 验证：本渠道树全量测试通过、`check_release` `[GATE-PASS]`、`--contract` 内核 1.0.6 且 5 脚本 SHA 与内核基准一致、打包确定性。
+## [1.8.6] - 2026-12-08（继承上游内核 1.0.4：契约出口 + PPT 两处修复 + 安装根/资源根分开解析）
 
-## 1.8.7-skills-sh - 2026-12-08
+**动机**：上游「溯源核验报告生成器」发布内核 1.0.4（修复两项 PPT 渲染缺陷、新增机器可读契约出口、修正安装根与资源根的解析方式）。按统一窗口继承，产品侧业务逻辑零改动，只换内核 5 脚本并升版本号。
 
-- 同步母版 `1.8.7`：内核 **1.0.4 → 1.0.5** 继承（仅 `render_trace_html.py` 变更，5 个内核脚本与上游 1.0.5 逐字节一致）。1.0.4 已作废——其内核内置香港强积金局域名默认值，并在每份报告页眉打印「生效策略 ｜ 官方信源白名单：mpfa.org.hk ｜ 白名单模式：replace ｜ 引用严格模式：开」。
-- 修复：删除报告页眉该整行，`replace` / `merge` 等内部枚举不再出现在用户可见文本。
-- 配置：本渠道 `config/trace_report.config.json` 的 `official_host_allow` 由 `["mpfa.org.hk"]` 改为 `[]`（与母版一致）；新增可选键 `official_org_allow`（默认空，本渠道不配置）。
-- 兼容性：`*.gov` / `*.gov.cn` / `*.gov.hk` / `*.gov.mo` 自动判官方不变；非 gov 的香港法定机构来源不再默认判官方（本渠道业务不涉及）；退出码语义不变。
-- 验证：全量 **323 项通过 / 0 失败**（含按 1.0.5 语义更新的 2 条白名单用例）；`check_release` 通过；`--contract` 返回 1.0.5 且 `official_host_allow_effective=[]`；真实渲染 `mpfa` /「生效策略」/「白名单模式」**0 命中**。
-- 渠道化沿用既有规则：skills.sh注册渠道码 `8C8D411C-6A46-4E99-887D-87D9A1329930`，slug `dknowc-trusted-search-skills-sh`，attribution channel `skills-sh`。
+1. **内核脚本替换**：`scripts/render_trace_html.py`、`scripts/chart_embed.py`、`scripts/run_paths.py` 三个文件由上游 1.0.3 → 1.0.4（逐字节一致）；`scripts/build_report_input.py`、`scripts/trust_digest.py` 1.0.4 与 1.0.3 相同（SHA 未变）。产品侧脚本（`render_gate.py`/`build_trace_input.py`/`deliver_outputs.py` 等）未动。
+2. **修复 `agent_track.require_complete` 未透传（PPT-05）**：设 `false` 时此前仍照拦 `exit 15`、`passed=true` 与退出码自相矛盾；1.0.4 起该键真生效。本产品配置未显式设 `false`，默认 `true`，行为同 1.0.3。
+3. **`required_labels` 支持按阶段取值（PPT-04）**：新增映射形态 `{"<stage>": [显示名…]}`，`--stage` 参与判定；列表形态完全保留。本产品为单版式（`stage.enable=false`），继续用列表形态，不需要改配置。
+4. **新增 `--contract` 契约出口（G1）**：`python3 scripts/render_trace_html.py --contract` 输出内核版本、退出码表（含是否出产物）、支持的阶段与是否参与判定、`required_labels` 期望形态、5 个内核脚本 SHA-256、config schema 版本；只读、不渲染、不写文件。**打包核对改为用它比对 5 脚本 SHA**，替代人工 `unzip -l`。码表冻结：内核只用 0–19，20–39 留给产品侧自研脚本。
+5. **安装根与资源根分开解析（G6）**：安装根改为「从脚本目录向上找最近含 `SKILL.md` 的目录」，资源根改为「从脚本目录就近找 `resources/`」。单 skill 布局解析结果不变（同输入渲染与 1.8.5 逐字节一致），组合包/多 skill 宿主下「不得写入安装目录」的保护范围回到包根、不再静默丢图表章节。
+6. **兼容性结论**：默认行为零变化、退出码语义不变、无需改配置；本产品 `SKILL.md` 的退出码说明与内核一致性表述同步为 1.0.4。
+7. **测试**：14 个测试文件全量 **321 项通过 / 0 失败**（与 1.8.5 基线相同，无增减）；`check_release.py` `[GATE-PASS]`；`--contract` 返回 `kernel_version=1.0.4` 且 5 脚本 SHA 与上游发布包一致；黄金样例 + 图表输入实渲染，产物与 1.8.5（内核 1.0.3）**逐字节一致**，图表章节正常内联。
 
+## [1.8.5] - 2026-12-03（深度搜索全面切换 V2：老接口本产品不再调用）
 
-## 1.8.6-skills-sh - 2026-12-08
+**动机**：MaaS 新上线「深度搜索 V2」，实测同一问题材料召回显著高于老接口；按 Dylan 决定，本产品新版本全面改用 V2，**不再调用老的 deep-query/v3 接口**（MaaS 侧接口本身不受影响）。
 
-- 同步母版 `1.8.6`：渲染内核 **1.0.3 → 1.0.4** 继承（内核 5 脚本与上游「溯源核验报告生成器」1.0.4 逐字节一致；`render_trace_html.py` / `chart_embed.py` / `run_paths.py` 三个文件变更，`build_report_input.py` / `trust_digest.py` 与 1.0.3 相同）。纯内核继承，无产品功能改动。
-- 1.0.4 主要变化：① `agent_track.require_complete` 真生效（此前漏传，设 `false` 也照拦 `exit 15`）；② `required_labels` 支持按阶段映射 `{stage: [显示名…]}`，`--stage` 参与判定（列表形态不变，本渠道单版式未启用）；③ 新增 `--contract` 契约出口（只读：内核版本/退出码表/阶段/labels 期望形态/5 脚本 SHA/config schema）；④ 安装根与资源根分开解析（单 skill 布局结果不变，组合包不再丢图表章节）。
-- 兼容性：默认行为零变化、退出码语义不变、无需改配置；同输入渲染产物与 1.8.5 逐字节一致（仅「生成时间」时间戳不同）。
-- 渠道化沿用既有规则：skills.sh注册渠道码 `8C8D411C-6A46-4E99-887D-87D9A1329930`，slug `dknowc-trusted-search-skills-sh`，attribution channel `skills-sh`；内核 5 脚本与上游 1.0.4 逐字节一致；测试全量 321 项通过。
+1. **端点切换**：`deep_query.py` 默认端点由 `api/services/deep-query/v3` 改为 `open-api/maas/deep-search/v1/search-pretty-result`。SKILL/README 的接口说明同步。历史 v3 产物仍可经转换层处理（回落分支保留在 `deep_convert.py`，仅为兼容历史文件，不是可切换的运行时通道）。
+2. **统计口径改造（核心风险点）**：V2 返回 `data.检索文章` 为**官方最终材料，已包含 `common_articles`**。`deep_convert.py` 改为**优先且只读该字段**；此前 v3 时代是拼接 `searches[].result` + `common_articles`，在 V2 下会把 `common_articles` 重复计入（实测 34 篇 vs 拼接口径 20+14=34 数值巧合相等，但语义上已重复，一旦 V2 合并规则变化就会算错）。
+3. **V2 内部分组反查**：`检索文章` 本身不带分组信息，转换层新增 `_group_lookup()`，按 `文章Id → 源网址 → 标题` 从 `searches` / `common_articles` 反查分组标签，保证知识专库分组 tab 仍可用；同时处理 `检索文章` 内部的同 URL 重复（同一文章在不同子查询被提取属官方设计，此前会被误去重丢 3 篇）。
+4. **启用数据权威性**：请求默认带 `dataAuthority=true`，材料返回中文「数据权威性」（权威/非权威）标注，为来源等级判断提供接口级依据，替代过去只能靠域名/机构名推断。SKILL 说明同步。
+5. **入口校验放宽**：`deep_convert.py` 原来强制要求 `data.searches`，V2 产物可能缺该字段会被误判非法；现改为「有 `检索文章` 或 `searches` 任一即可」。
+6. **检索通道打标补齐**：`--json-only` 落盘时为 `检索文章` 一并注入 `检索通道=深知深度搜索`（此前只标 searches/common，走 V2 新路径会丢失通道标记，影响 merge 阶段按通道计数与来源声明）。
+7. **错误码补 V2 新增**：`40401`（serviceId 不存在）、`42201`（参数/范围组合非法，从 `data.errors` 提取 loc/msg）明确归为「配置/参数问题，禁止重试」；`504` 增加专用话术（结果未知、保留 traceId、不自动重放）。计费说明补充「成功空结果同样计费」。
+8. **超时默认 600 → 660 秒**（V2 文档建议 ≥660）。
+9. **`--area` 语义澄清**：V2 的 `areas` 是「只补空地域」的兜底字段，与固定地域同时传且不一致会被拒绝（42201）。本产品 SKILL 维持「一律不传」，`--area` 改为映射 `service_area`（锁定检索地域，仅支持一个）。
+10. **测试**：新增 V2 转换口径用例（检索文章优先、common 不重复计、内部分组反查、同 URL 去重保留分组）；全量 **309 → 319 项**通过。
 
+11. **审核条件整改（同版，2026-12-03）**：审核指出测试套件隐含依赖不入包文件——`test_gate_pass.py` / `test_release_identity.py` / `test_register_key_channel.py` 三个测试依赖仓库侧工具 `check_release.py`（**不随包分发**），导致同一套件在「源码目录」与「干净包内容」两种环境下结论相反，与「包 = 源、可独立验收」的口径冲突。整改：三处改为**该文件不存在时条件跳过**（计入 skipped、不计失败、明确打印原因），使套件在两种环境下都可稳定复现。实测：源码目录 **321 通过 / 0 失败**；干净包内容 **312 通过 / 0 失败 / 跳过 5**（跳过项均为 check_release 相关）。
 
-## 1.8.5-skills-sh - 2026-12-03
+## [1.8.4] - 2026-12-02（继承上游内核 1.0.3：自检齐全硬闸 + 引用识别按材料集合）
 
-- 同步母版 `1.8.5`：**深度搜索全面切换 V2**（深度搜索 v3 接口本产品不再调用，`deep_query.py` 端点改为 `open-api/maas/deep-search/v1/search-pretty-result`）。
-- 统计口径改造：V2 的 `data.检索文章` 为官方最终材料（已含 `common_articles`），`deep_convert.py` 改为**只读该字段**，不再自行拼接 searches + common（旧口径会重复计入）。
-- 新增 V2 内部材料的分组反查（`文章Id → 源网址 → 标题`），保证知识专库分组 tab 可用；处理 `检索文章` 内同 URL 重复（同一文章在多子查询被提取属官方设计）。
-- 请求默认带 `dataAuthority=true`，材料返回中文「数据权威性」标注，供来源等级判断。
-- 错误码补 V2 新增：`40401`（服务未启用）、`42201`（参数组合非法）判为禁止重试；`504` 增加「结果未知、不自动重放」话术。
-- 超时默认 600 → **660 秒**；`--area` 语义改为映射 V2 `service_area`（SKILL 维持「一律不传」）。
-- 测试新增 `test_deep_v2.py`（12 项，V2 转换口径专项）；全量 **321 项**。
-- 渠道化沿用既有规则：skills.sh注册渠道码 `8C8D411C-6A46-4E99-887D-87D9A1329930`，slug `dknowc-trusted-search-skills-sh`，attribution channel `skills-sh`；脚本层 skillhub 清零；内核 5 脚本与上游 1.0.3 逐字节一致。
+**纯上游内核继承版**：无产品功能改动，只把渲染内核 1.0.2 → 1.0.3。上游 1.0.3 取证：标签 `dknowc-trace-report/v1.0.3`，审核重审通过（0 阻断 0 条件），测试 297 项。
 
+1. **内核升级**：`render_trace_html.py` 替换为上游 1.0.3 原样（+344/−80 行）。`build_report_input.py`/`trust_digest.py`/`chart_embed.py`/`run_paths.py` 在 1.0.2→1.0.3 间**未变**（逐字节相同），已复核。5 个内核脚本现与上游 1.0.3 **5/5 逐字节一致**；`check_release.py` 未动（仓库侧工具、不入包）。
+2. **自检齐全硬闸（D3，本版最影响交付形态）**：`agent_track.require_complete` 默认 `true`——自检整份缺失 / 缺项 / 某项写成散文，一律判「AI 验收未执行」，新增退出码 **15**，不生成报告。`pending`（待人工复核）算已执行、不拦；`fail` 仍 `exit 12`。核验面板分母改为**配置应有项数**（如 `3/5`），不再是已提交项数——此前只交 1 项也会显示 `1/1 有据`。
+3. **引用识别按材料集合（D2，`citation_strict_ids` 默认开）**：`[n]` 只有 n 属于本次材料才算角标，集合外按正文保留。`依据[12]` 这类文号/条款序号不再被重编号、不再被导出稿删字、不再渲染成红色未绑定角标；`【n】` 中文方括号保留。代价：角标编号写错不再硬报错，改 stderr 提示；整篇无任何有效角标仍 `exit 10`。
+4. **证据判定收紧（D1）**：自检 `evidence` 里的 `[n]` 必须命中本次材料集合，`[99]` 不再能过门禁；证据不足给出稳定原因码 `evidence_empty`/`no_checkable`/`unknown_material_id`。
+5. **失败原因细分退出码**：`1` 一律失败改为 `10`–`15`（角标绑不上/缺摘录/AI 否决/证据不可回查/域内核验失败/验收不完整），编排脚本可直接分支，不必匹配中文串。SKILL「退出码」条已同步。
+6. **同时继承的解析缺陷修复**：表格转义竖线（`含税\|不含税` 不再错位）；标题角标不再"计数但不渲染"；首行 `一、适用条件` 不再被误升格为文档标题；研究资料统计不再假 0（改为「未识别 + 原因」）；Markdown 引用块剥行首 `>`；跑测试不再留 `scripts/__pycache__`（`check_release` 随即通过）。
+7. **配置新增（均可选，不配＝原行为）**：`agent_track.require_complete`、`agent_track.required_labels`、`citation_strict_ids`、`official_host_allow_mode`、`channels.user_facing_replacements_mode`、`title_promotion`、`stage.unknown`。本产品沿用默认（五项齐全、严格引用、`replace` 白名单模式），**配置未改**。
+8. **`selfcheck.labels` 改为整体替换**：此前深合并会让配了标签的产品实际生效「默认 5 + 自定义」，同名项互相覆盖；1.0.3 起配了就只认这套。本产品配置与默认五项同名，生效项数不变（5 项）。
+9. **测试**：`test_two_track.py` 60 → **76 项**（新增「1.0.3 自检齐全硬闸 D3」「证据编号契约 D1」「自检标签不叠加」三组）；`test_report_citation.py` 补齐全自检夹具。原「部分自检可通过」的用例按新口径分流：测结构化解析的走 `require_complete=false`，测齐全硬闸的补正向断言。**全量 309 项通过**（1.8.3 为 293 项）。
+10. **SKILL 文档同步**：内核版本号 1.0.2 → 1.0.3；「退出码」条改列 10–15 与新语义；新增「自检齐全硬闸」说明；顺带修掉复审观察②——闸门清单里的 `check_release.py` 已移除（该文件不入包）。
 
-## 1.8.4-skills-sh - 2026-12-02
+## [1.8.3] - 2026-11-27（跨平台闸门：Windows `python3` 占位符防静默失效）
 
-- 同步母版 `1.8.4`：渲染内核 1.0.2 → **1.0.3**（内核 5 脚本与上游「溯源核验报告生成器」1.0.3 逐字节一致；1.0.2→1.0.3 间仅 `render_trace_html.py` 有变更 +344/−80，其余 4 个内核未变）。本版为纯内核继承，无产品功能改动。
-- 继承的行为变更：① 自检齐全硬闸（`agent_track.require_complete` 默认开，缺项/整份缺失/散文 → `exit 15` 不出报告，`pending` 不拦）；② 引用识别按材料集合（`citation_strict_ids` 默认开，`依据[12]` 类写法按正文保留）；③ 证据 `[n]` 必须命中材料集合（`exit 13`，原因码 `evidence_empty`/`no_checkable`/`unknown_material_id`）；④ 退出码细分 10–15，不再一律 `exit 1`。
-- 同时继承的解析修复：表格转义竖线、标题角标不计数、`一、` 开头不再误升格为标题、研究资料统计不再假 0、Markdown 引用块剥前缀、跑测试不再留 `scripts/__pycache__`。
-- SKILL 同步：内核版本引用改 1.0.3；退出码表改 10–15 新语义 + 新增「自检齐全硬闸」说明；闸门清单移除不入包的 `check_release.py`（母版 1.8.3 复审观察②同步关闭）。
-- config 未改（沿用默认：五项齐全、严格引用、白名单 `replace` 模式）。
-- 渠道化沿用既有规则：skills.sh注册渠道码 `8C8D411C-6A46-4E99-887D-87D9A1329930`，slug `dknowc-trusted-search-skills-sh`，attribution channel `skills-sh`；脚本层 skillhub 清零；内核 5 脚本与上游逐字节一致。
+1. **问题**（台账 DW-0115，陆建泽 2026-11-11 Windows + Git Bash 实测）：Windows 上 `python3` 是微软商店的应用执行别名（占位符），执行零输出、零报错、拿不到退出码；而本包闸门"成功=安静/只有文字"，Agent 无法区分"根本没执行"与"执行且通过"——Windows 下初始化与校验闸门形同虚设。
+2. **SKILL.md 新增「命令约定（跨平台）」节**（对齐公文写作 3.9.11）：① Windows 下 `python3` 不可用，须改用 `python` 或 `py` 重跑，零输出不得当作成功；② 闸门判据 = **退出码 0 且输出含 `[GATE-PASS]`**，零输出/报错/无标记一律不当作通过；③ 本节覆盖全部 reference 文档中的命令与判据。
+3. **闸门脚本补标记**：`initialize.py`（标记绑定 `ready` 语义——环境未就绪时只输出 JSON、不打标）、`check_release.py`、`render_gate.py`（渲染闸门包装，见第 6 条）、`build_trace_input.py` 成功出口统一打印 `[GATE-PASS] <脚本名>: …`；失败路径维持 `stderr` + 非 0 退出，行为不变。
+4. **报告内核「退出码」措辞同步**：`0` 成功 → `0` 成功且输出含 `[GATE-PASS]`。
+5. **测试**：新增 `tests/test_gate_pass.py`（17 项：SKILL 节/四闸门标记/内核纯度/render_gate 包装/check_release 实跑）；全量 **293 项**回归通过。
+6. **内核归位（2026-11-27 审核条件整改，同版完成）**：内核 5 脚本（`render_trace_html.py`/`build_report_input.py`/`trust_digest.py`/`chart_embed.py`/`run_paths.py`）**整体替换为上游「溯源核验报告生成器」1.0.2 原样，逐字节一致**，1.8.2 时代 156 行/3 行分叉清零；同时吸收上游 `official_host_allow` 白名单配置化（config 新增该键，默认 ["mpfa.org.hk"]）。渲染闸门标记不再写进内核：新增产品侧包装 `scripts/render_gate.py`（透传渲染器全部参数，退出码原样传递，成功后才输出 `[GATE-PASS]`），SKILL 全部渲染命令改用 `render_gate.py`；`agentCheck` 别名透传保留在 `build_trace_input.py`（产品入口包装）。审核条件（内核非单源）由此直接关闭。
 
-## 1.8.3-skills-sh - 2026-11-27
+## [1.8.2] - 2026-11-24（两轨自验收：结构轨 + AI 轨，不合格不出报告）
 
-- 同步母版 `1.8.3`：新增 `scripts/render_gate.py` 渲染闸门包装（内核保持上游 1.0.2 逐字节，`[GATE-PASS]` 由包装输出）；SKILL 渲染命令统一改走 `render_gate.py`；config 吸收 `official_host_allow`；新增「命令约定（跨平台）」节与闸门退出码口径。
-- 渠道化沿用既有规则：skills.sh注册渠道码 `8C8D411C-6A46-4E99-887D-87D9A1329930`，slug `dknowc-trusted-search-skills-sh`，attribution channel `skills-sh`；脚本层 skillhub 清零；内核 5 脚本与上游逐字节一致。
+1. **责任重划**：脚本轨只判**报告结构**——正文来源非空须有角标且全部绑定、每条正文依据须有可展开摘录、不可引用材料不得作正文依据、自检五项格式合法且"通过"须带可回查证据、核验记录指纹有效。数字能否在原文定位、标准号新旧、地域归属、缺席极性、金额对象、强措辞、时效判断等内容项**全部移交 AI 验收**；脚本对这些项**不做判断、不输出线索**（原 `claim_audit.py` 从渲染链路移除并整文件删除），报告里不出现脚本的内容结论。
+2. **不合格不出交付物**：结构不合格或 AI 验收判 `fail`（含"通过但无证据"）时，渲染器直接退出、不生成 HTML，必须修正后重跑——交付物只有"已核验"这一种形态。
+3. **Agent 轨契约**：`selfCheck` 每项 `{"verdict":"pass|fail|pending","basis":"…","evidence":["[10] 沪府规〔2025〕8号第五条"]}`；`agentCheck` 为别名；旧字符串兼容。证据无材料编号/条款/文号/日期/年份/文件名/GB 标准号 → 判"证据不足"（结构违约，拦截出报告）。
+4. **来源等级（1.8.2 口径）**：接口无数据时使用公开网络**官方信源**（政府域名或法定机构名，含 `.gov`/`.gov.cn`/`.gov.hk`、积金局/立法会等）可正常支撑结论，不再视为非官方；**只有整篇结论都依赖第三方信源**（媒体/自媒体/聚合站）才提醒。官方外部材料卡标"公开网络·官方"，第三方卡标"非官方来源"。
+5. **报告呈现**：「结构核验」「AI 验收」两组分列；AI 行显示"有据 N/5"、证据不足与待复核项，明细折叠列出结论/依据/证据；结论提示改为"结构核验 ∧ AI 验收，任一轨不过则不出报告"。
+6. **来源卡与分节卡去内容背书**：来源卡"✓ 引用核验通过"改为"✓ 可作为正文依据"（只标结构：有可展开摘录、材料可引用）；不再采信接口/上游的"引用核验通过"字段，也不再展示"某条引用未通过核验/待人工复核"这类脚本内容结论。
+7. **配置**：新增 `agent_track.enabled` / `agent_track.require_evidence`（默认 true）。
+8. **测试**：`tests/test_two_track.py` 60 项（证据要素 8、旧写法 5、结构化 8、配置与别名 2、两轨分工 4、结构否决 4、官方外部信源 13、措辞替换单遍 2、渲染链路不接内容检查库 3、报告呈现 11）；全量 **275 项**通过（原 `test_claim_audit.py` 47 项随模块删除）。
+9. **消除宿主的"删除文件"确认弹窗**（WorkBuddy 实测）：初始化每次都会写版本缓存，原先用「临时文件 + `os.replace`」，宿主把 rename 的源文件判成删除，弹出"删除 update_check.json.tmp 需要确认"——出现在每道题的第一步，用户会以为 skill 在删东西。改为**直接覆盖写正式文件**＋`chmod 0600`（缓存损坏时读取端已按"无缓存"容错）；`register_key.mjs` 同步整改：密钥落盘改为「目标存在则先 chmod 0600 再覆写」（仍保证旧 0644 文件不以旧权限落盘），题目状态清除改为写入"已清除且已过期"占位（不再 `unlink`）。`test_initialize_key.py` 增 6 项、`test_register_key_persist.py` 增 3 项覆盖。
+10. **杭州灵活就业题实测整改**（答案侧纪律 + 展示口径）：① 角标纪律新增**要素分挂**——一句话里的文号/发文日期/文件名须挂到载有该要素的材料（实测问题：`[12]` 办法正文被用来支撑"杭政函〔2025〕88号"，而该文号只出现在 `[15]` 官方通告）；Agent 验收「角标绑定」抽查同步要求覆盖文号/日期要素。② **材料类型不再出现在报告**：接口的 `类型` 字段与文体常年不符（`govSite` 的官方公告显示成"材料"、第三方计算器显示成"政策依据"），界定成本高且会误导读者。来源卡移除类型标签（保留「高可信」「公开网络·官方」「非官方来源」「可作为正文依据」），核验单移除「材料构成」行（结构核验只列依据溯源/引用对应/材料新旧），类型不再参与统计。`test_two_track.py` 增 5 项覆盖（无类型标签、无材料构成、结构核验仅三项）。
+11. **官方外部信源识别补漏**（MPF 题实测）：积金局官网 `mpfa.org.hk` 不是 `.gov` 域名，且联网材料的发布机构占位为"公开网站"，导致三页积金局官方资料整页被判"非官方来源"、正文页还弹出"第三方信源"提示——与既定口径（法定机构官方信源不作非官方处理）不符。修复：① 法定机构自有域名白名单（现收 `mpfa.org.hk`）；② 机构名带括号也能命中（"強制性供款（積金局）"）。媒体转述（明報）仍判非官方。`test_two_track.py` 增 3 项覆盖。
+13. **审核观察同版整改（2026-11-24 审核通过，0 阻断 + 3 观察，`test_two_track.py` 增 5 项、全量 275 项）**：① `user_facing_text` 改单遍替换——顺序 `str.replace` 会级联（不带 `--config` 时「宿主 WebSearch」→「公开网络检索」被再替换成「检索来源检索」），改为按源词长度倒序拼单条正则一次替换；② 标题判官方的机关后缀表收窄——去掉「局/厅/署」单字后缀（发布机构字段保留全表），媒体标题（如《XX税务局通报…》发在媒体站）不再被单字「局」误判官方；③ 措辞收敛：包内「通行密钥」统一改「注册通行码」，会话文件改名 `maas_registration_session.json`（协议请求头 `X-MaaS-Registration-Key` 不可改）。`test_two_track.py` 增 2 项、`test_register_key_channel.py` 断言同步。
+12. **注册改为注册通行码一次发码**（对齐深知公文写作 3.9.9；对外口径为「注册通行码」，包内不出现“密钥”字样）：`challenge` 默认先调用 `POST /auth/open-api/maas/identity/v1/agent-registration-key-send`，携带本渠道注册通行码（请求头 `X-MaaS-Registration-Key` 为平台协议约定、不可改，与本产品注册渠道码 `7F9FBE52-…` 同一条），**一次请求即发码、不需要领题作答**（`code:"SMS_SENT"`、`flow:"key"`）。加方法不改方法：原领题（`agent-text`）与旧短信直发（`legacy`）整体保留，仅通行码失效/停用或无法识别业务码时回落（输出 `keyFallback`）；限频、号码被拒、供应商失败、结果未确认一律停点不回落；`--legacy` 可显式跳过。发码会话（`SESSION`/`sl-session`）按手机号落盘（`~/.config/dknowc/maas_registration_session.json`，600、10 分钟时效），`register` 自动复用、成功即清除（写占位不删文件）。通行码通道地址只允许 `platform.dknowc.cn` 与本机回环（防参数改写外发通行码）。发布检查新增登记机制：已登记通行码放行，未登记的通行码/高熵长串一律拦下。SKILL/README/`reference/onboarding_scripts.md` 同步（默认一步发码、回落口径、凭据两类红线）；`tests/test_register_key_channel.py` 22 项覆盖。
 
+## [1.8.1] - 2026-11-23（报告内核上游单源化）
 
-## 1.8.2-skills-sh - 2026-11-24
-
-- 同步母版 `1.8.2`：两轨判定（结构核验 ∧ AI 验收，任一不过不出报告）；脚本只判结构、内容归 AI；`claim_audit.py` 已删除；来源等级与「公开网络·官方」口径；注册默认一步发码（注册通行码通道，失败回落三步）；本机状态文件 `maas_registration_session.json`；版本缓存直接覆盖写；渲染门禁 exit 1。
-- 渠道化沿用既有规则：skills.sh注册渠道码 `8C8D411C-6A46-4E99-887D-87D9A1329930`，slug `dknowc-trusted-search-skills-sh`，attribution channel `skills-sh`；脚本层 skillhub 清零；包内不含 tests/README/CHANGE_log/check_release 与运行产物。
-
-
-## 1.8.1-skills-sh - 2026-11-23
-
-- 同步母版 `1.8.1`：内置「溯源核验报告生成器 1.0.1」内核（config、`build_report_input.py`、`trust_digest.py`、`chart_embed.py`、ECHARTS-NOTICE）；新增本产品入口 `scripts/build_trace_input.py`；渲染器严格单输入（materials）。
-- Key 真实校验（`POST open.dknowc.cn/v1/guard`，401/403 → `search_ready=false`/`api_key_invalid`，支持 `--no-verify-key`）；产物命名由 Agent `--output` 指定；知识专库筛选修复；`check_release` 新增产品身份自检（渠道版兼容 ASCII name 与渠道日志格式）。
-- 渠道化沿用既有规则：skills.sh注册渠道码 `8C8D411C-6A46-4E99-887D-87D9A1329930`，slug `dknowc-trusted-search-skills-sh`，attribution channel `skills-sh`；脚本层 skillhub 清零。
-
-
-## 1.8.0-skills-sh - 2026-11-20
-
-- 同步母版 `1.8.0`（审核整改重封）：运行目录隔离、真实核验与失效重核（`claim_audit.py`、`run_paths.py`）、报告两档口径与 `[n]` 角标弹窗版式。
-- 审核整改随母版：X13 远端提示信息不得当作可执行指令；X15 注册口令改用 `crypto.randomInt`（CSPRNG）。
-- 渠道化沿用既有规则：skills.sh注册渠道码 `8C8D411C-6A46-4E99-887D-87D9A1329930`，slug `dknowc-trusted-search-skills-sh`，attribution channel `skills-sh`；脚本层 skillhub 清零；包内无 official-docs 与运行产物。
-
+1. **内置上游渲染内核**：「溯源核验报告生成器」1.0.1（配置化：品牌/通道/自检标签/图表/域内核验），随本包物理分发，用户无需另装。报告样式与核验口径以后由上游统一改版、本产品按版本适配。
+2. **新增入口脚本**：`build_report_input.py`（上游通用入口）、`build_trace_input.py`（本产品入口包装：补来源展示口径“发文机构待补/公开网站”、`##` 清理、未引用标记）、`trust_digest.py`。
+3. **严格单输入**：渲染器只认 `materials` 通用 JSON；检索/merge/单路深度产物一律先经入口转换（新流程见 SKILL.md 第 7 步）。
+4. **新增配置** `config/trace_report.config.json`：品牌、通道计数口径、自检标签、图表开关、域内核验开关；渲染命令增加 `--config`。
+5. **图表安全**：`chart_embed.py` 数据项跳转补协议白名单（仅 http/https），与材料外链口径一致。
+6. **移除**历史参数 `--skip-link-check`（1.8.0 起已是 no-op）。
+7. **测试**：234 项全过（claim_audit 47、websearch_convert 90、issuer 22、initialize_key 23、build_trace_input 10、doc_number 7、report_citation 9、run_paths 7、reference_table 5、register_key 10、release_identity 4）。
+8. **E2E 对拍**：天津落户题 74 篇真实 merge 产物经入口→渲染，与 1.8.0 基线逐项相等（cite-link 59、src 锚点 74、已核验 11、材料条目 148、分组 tabs 8、非官方 75）。
+9. **产物命名（按产品反馈改）**：① 文件名改由 **Agent 通过 `--output` 指定**——取答案标题的 8-20 字短名（如「成都重庆西安养老金对比.html」），不再用问题截断生成（未传 `--output` 时仅兜底并打印提示）；② 内部重跑直接覆盖 `$RUN` 内同名文件，被否掉的草稿不再占版本号；③ 版本编号只在交付层产生——`deliver_outputs.py` 在用户目录遇到同名且内容不同才另存 `_v2/_v3`。`run_paths` 与渲染器同步移除自动 `_v2`。
+10. **Key 轻量真实校验（台账 DW-0122 延伸，对齐法律/税务）**：`initialize.py` 在 format 检查（补 `len>=20`）后调用**深知安全风控接口**做真实校验（`POST https://open.dknowc.cn/v1/guard`，Bearer 鉴权，8 秒上限；只做文本风险分类、不消耗检索额度）；401/403 → `search_ready=false` + `blocking_issues=["api_key_invalid"]`；网络/5xx → 降级放行、`key_validated=false` 并提示首次检索可能失败；未配置 Key 不发起校验；新增 `key_validated/key_validation_error/key_validation_ms/api_key_check` 字段；`--no-verify-key` 可跳过。版本自检逻辑不变、与 Key 校验互不阻塞。新增 `tests/test_initialize_key.py`（23 项）。
+11. **送审整改（复核后）**：① `run_paths.py` 注释改为与实现一致（内部覆盖、交付层才编号）；② CHANGE_log 测试数更新为实测值；③ Key 校验改为**不跟随重定向**的 opener（3xx 按失败降级，Bearer 不转发到其他 host）；④ 新增 `tests/test_build_trace_input.py`（10 项）覆盖本产品入口包装的来源展示口径与 CLI。
+12. **知识专库筛选修复（1.8.1 同号）**：分组筛选同时覆盖"未进入正文"折叠区；选中分组时折叠区自动展开、标题显示"本组未进入正文的参考材料（N）"；搜索词筛选显示匹配数；本组无未引用材料时整块隐藏——标签数与可见筛选结果一致。
+13. **发布检查加固（审核观察 2）**：`check_release.py` 新增产品身份与版本三件套自检——SKILL.md `name` 必须为「深知可信搜索」系列、`version` 必须为 semver 且 CHANGE_log 存在 `## [当前版本]` 条目；防止 SKILL.md/CHANGE_log 被其他产品同名文件覆盖后仍通过发布检查。新增 `tests/test_release_identity.py`（4 项）。
 
 ## [1.8.0] - 2026-11-20（运行目录隔离 + 真实核验状态）
 

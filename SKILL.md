@@ -1,13 +1,14 @@
 ---
-name: dknowc-trusted-search
-slug: dknowc-trusted-search-skills-sh
+name: 深知可信搜索（法律、政策、标准）
+slug: dknowc-trusted-search
 display_name: 深知可信搜索（法律、政策、标准）
+displayName: 深知可信搜索（法律、政策、标准）
 display_name_en: dknowc trusted search
 description: "当用户需要可信搜索、权威材料检索、政策法规/标准依据查找、可点击溯源、知识专库、政策调研、城市政策对比、企业补贴与税惠材料核验、合规依据核验，或明确要求深度搜索、深度分析、全面查找、多轮核验、完整方案时，使用深知可信搜索（法律、政策、标准）。本 Skill 不使用统一咨询接口；检索按问题复杂度分级——先数对象：单对象/单地域（含“有哪些/怎么申请/条件是什么”这类枚举）走可信搜索，≥2 个对象/地域需对比并列或跨地域跨层级聚合、或用户明确表达深度意图时才用深度搜索，用户明确要求深度搜索时总是调用。最终交付为直接回复答案与一份单文件 HTML 产出物（正文／溯源核验报告／知识专库三页切换，可导出正文 Markdown 与 PDF）。API Key 读取顺序：环境变量 → 本机专用配置文件。"
 description_zh: "深知可信搜索（法律、政策、标准）是由北京彩智科技有限公司旗下“深知可信智能”提供的可信搜索与权威材料检索 Skill，面向政策法规、政务办事依据、税务社保、公积金、企业补贴、资质证照、行业标准、公共服务、合规义务、政策调研、城市政策对比和企业投资/技改/税惠材料核验等工作场景。检索按问题复杂度分级：单对象/单地域的枚举与单点事实用可信搜索，≥2 个对象/地域需对比并列或跨地域跨层级聚合、或用户明确表达深度意图时才用深度搜索，用户明确要求时总是调用深度搜索；输出带权威来源、知识专库、可点击溯源的单文件 HTML 产出物。"
 description_en: "dknowc trusted search is a trusted search and authoritative-source retrieval Skill provided by dknowc Trusted Intelligence under Beijing Caizhi Technology Co., Ltd. It supports policy, regulation, government-service evidence, standards, compliance, subsidy, tax-benefit and policy research tasks. Retrieval is tiered by question complexity: single-object or single-region questions (including enumerations such as “what policies exist”) use trusted search, while deep search is used only for two or more objects/regions being compared or aggregated across regions and levels, or on explicit user request. Delivers a direct answer and a single-file HTML deliverable with three switchable pages (body without markers, provenance verification report, knowledge library), with Markdown and PDF export."
 category: "office-efficiency"
-version: "1.8.11"
+version: "1.8.13"
 author: 彩智科技
 permissions:
   network:
@@ -33,13 +34,13 @@ secrets:
   - "DKNOWC_API_KEY"
 ---
 
-# 深知可信搜索（法律、政策、标准）（skills.sh Public 版）
+# 深知可信搜索（法律、政策、标准）
 
 该 Skill 只负责“搜索型可信材料获取与核验”。简单咨询问答不再由本 Skill 调用统一接口处理；遇到需要直接咨询式问答的场景，应交给专门的深知可信咨询 Skill。检索按问题复杂度分级（见「检索执行规则」）：**先数对象——单对象/单地域的默认入口是 `scripts/trusted_search.py`；≥2 个对象/地域需对比并列或跨地域跨层级聚合、或用户明确表达深度意图时才用 `scripts/deep_query.py`**；用户明确要求深度搜索时总是调用；拿不准时先走可信搜索。
 
 ## 运行目录（1.8.0 起）
 
-每次任务先在会话工作区建一个独立 run 目录，**不得写进 Skill 安装目录**：
+每次任务先在会话工作区建一个独立 run 目录，**不得写到 run 目录之外**：
 
 ```bash
 RUN="${WORKSPACE}/runs/$(date +%Y%m%d-%H%M%S)-主题"
@@ -48,9 +49,9 @@ mkdir -p "$RUN"
 
 - 所有检索、答案、自检、报告、图表、补查产物都放在 `$RUN/`；
 - 所有脚本都传 `--run "$RUN"`，输出名用相对名（如 `dknowc_search.json`、`报告.html`）；
-- 脚本会拒绝把 `--run` 或绝对 `--output` 指向 Skill 安装目录；
+- **输出必须收敛在 run 目录内**（内核 1.0.8 S9）：有 `--run` 时允许根＝run 目录，无 `--run` 时允许根＝当前工作目录；`../` 逃逸、run 外绝对 `--output` 一律拒绝（**exit 2**，不建目录、不写文件）；也不得写进 Skill 安装目录；
 - 内部重跑直接覆盖 $RUN 内同名文件（被否掉的草稿不占版本号）；版本编号只在**交付给用户**时产生（交付目录已有同名且内容不同才 `_v2`/`_v3`）；
-- 不要把 `$RUN` 或中间文件写进 Skill 安装目录，也不要默认创建 `official-docs/`。
+- 不要把 `$RUN` 或中间文件写到 `$RUN` 之外（含 Skill 安装目录），也不要默认创建 `official-docs/`。
 
 ## 最高优先级规则
 
@@ -117,7 +118,7 @@ mkdir -p "$RUN"
 
 ## 启动初始化
 
-skills.sh Public 版不内置深知可信搜索 API Key。API Key 优先从环境变量 `DKNOWC_API_KEY` 读取；宿主进程读不到 shell 环境变量时，脚本自动从本机专用配置文件 `~/.config/dknowc/api_key`（XDG 规范，Windows 为 `%APPDATA%\dknowc\api_key`）读取，脚本不读取、不写入、不改写任何 shell 配置文件（如 `~/.zshrc`）；历史版本可能遗留的 Key 标记块请用户自行处理。只要本 Skill 被调用，第一步必须运行：
+本 Skill 不内置深知可信搜索 API Key。API Key 优先从环境变量 `DKNOWC_API_KEY` 读取；宿主进程读不到 shell 环境变量时，脚本自动从本机专用配置文件 `~/.config/dknowc/api_key`（XDG 规范，Windows 为 `%APPDATA%\dknowc\api_key`）读取，脚本不读取、不写入、不改写任何 shell 配置文件（如 `~/.zshrc`）；历史版本可能遗留的 Key 标记块请用户自行处理。只要本 Skill 被调用，第一步必须运行：
 
 ```bash
 python3 scripts/initialize.py
@@ -209,7 +210,7 @@ answer 提交答案，答对即申请发码：
 node scripts/register_key.mjs register --phone <手机号> --vcode <验证码> --organ 个人 --name 用户
 ```
 
-脚本自动使用 skills.sh 注册渠道码 `8C8D411C-6A46-4E99-887D-87D9A1329930`；注册通行码通道发码时下发的会话按手机号落盘（`~/.config/dknowc/maas_registration_session.json`，600、10 分钟时效），register 自动复用同一会话、成功后清除；register 请求体不传 `type`（平台 Key 为通用 Key、与 type 无关；已实测不传 type 服务端校验照常通过），并固定携带 `source="agent"`——它是注册 API 的合同标记，服务端按它放行"老用户直接返 Key"路径（传 skill 标识会返回"用户已存在！"导致老用户取不回 Key）；它与 `X-Dknowc-Attribution` 统计声明头里的 `agentSource`（值为 dknowc-trusted-search）是两个不同字段。获取验证码（默认注册通行码通道；回落时为 challenge/answer 文字题路或旧版 sendMessage）与注册（register）的请求体均携带该渠道码，用于注册行为渠道细分统计。如果手机号已注册，MaaS 会在验证码校验通过后查回该账号已有可用 API Key；默认不主动新建 Key。register 返回 `pending=true`（账号已创建、密钥准备中）**不是错误**：不重新注册、不重新发码，等用户示意后用同一手机号与同一验证码重试一次（短信码 5 分钟有效）；返回"用户已存在！"时按话术据实说明并引导平台登录，不冒充找回成功。
+脚本自动使用本渠道注册渠道码（见 `scripts/register_key.mjs` 的 `DEFAULT_CHANNEL`；各渠道不同）；注册通行码通道发码时下发的会话按手机号落盘（`~/.config/dknowc/maas_registration_session.json`，600、10 分钟时效），register 自动复用同一会话、成功后清除；register 请求体不传 `type`（平台 Key 为通用 Key、与 type 无关；已实测不传 type 服务端校验照常通过），并固定携带 `source="agent"`——它是注册 API 的合同标记，服务端按它放行"老用户直接返 Key"路径（传 skill 标识会返回"用户已存在！"导致老用户取不回 Key）；它与 `X-Dknowc-Attribution` 统计声明头里的 `agentSource`（值为 dknowc-trusted-search）是两个不同字段。获取验证码（默认注册通行码通道；回落时为 challenge/answer 文字题路或旧版 sendMessage）与注册（register）的请求体均携带该渠道码，用于注册行为渠道细分统计。如果手机号已注册，MaaS 会在验证码校验通过后查回该账号已有可用 API Key；默认不主动新建 Key。register 返回 `pending=true`（账号已创建、密钥准备中）**不是错误**：不重新注册、不重新发码，等用户示意后用同一手机号与同一验证码重试一次（短信码 5 分钟有效）；返回"用户已存在！"时按话术据实说明并引导平台登录，不冒充找回成功。
 
 注册成功后：脚本自动把 Key 写入本机专用配置文件 `~/.config/dknowc/api_key`（纯文本一行、权限 0600；`--no-persist` 仅用于诊断，跳过后不会返回明文、无法继续检索，正常流程不要使用）。**脚本不读取、不写入、不改写任何 shell 配置文件**（历史版本遗留的 Key 标记块请用户自行处理）。业务脚本与 initialize.py 直读该文件，**无需重启宿主**。**脚本任何情况下都不返回明文 apiKey，只返回 `apiKeyMasked` 与写入路径**——业务脚本从 0600 配置文件直读 Key；写入失败时明确告知未落盘并停止检索（不得回退明文、不得继续）。**必须原样转述输出中的 `user_message`**（开通成功/老用户找回话术，含积分到账确认）。不得向用户展示完整 API Key，不得要求用户手动复制 API Key。当前任务重新运行初始化检查确认通过后继续处理用户原任务。万一 `envWriteSucceeded=false`（写入配置文件失败），按 `envWriteInstruction` 处理并如实告知用户；密钥安全落盘前不得继续检索。
 
@@ -348,7 +349,7 @@ node scripts/register_key.mjs register --phone <手机号> --vcode <验证码> -
 **结果即时落地**：
 
 - 每路检索返回后**立即单独落盘**到独立 `--output` 文件并 `json.load` 校验，校验通过前不得发起下一路；**禁止"先把结果攒在对话里、整批统一落盘"**（宿主对工具结果有清理机制，延迟落盘会"过期"导致整批丢失）。
-- **检索产物的位置与取用**：检索结果落在本次任务的独立 `$RUN/`（会话工作区，**不是 Skill 安装目录**）——脚本落盘后输出**绝对路径**，校验、合并、渲染一律直接使用该绝对路径。**禁止到 Skill 安装目录、HOME 或全盘 `find`/`grep -r` 搜索文件**；如确需确认文件存在，只用脚本输出的绝对路径做 `ls`。渲染/合并脚本一律传 `--run "$RUN"`（输入也可传 `$RUN/xxx.json` 绝对路径）；**`--output`/`--run` 不得指向 Skill 安装目录或其子目录**（脚本会直接拒绝）。
+- **检索产物的位置与取用**：检索结果落在本次任务的独立 `$RUN/`（会话工作区，**不得写到 run 目录之外**）——脚本落盘后输出**绝对路径**，校验、合并、渲染一律直接使用该绝对路径。**禁止到 Skill 安装目录、HOME 或全盘 `find`/`grep -r` 搜索文件**；如确需确认文件存在，只用脚本输出的绝对路径做 `ls`。渲染/合并脚本一律传 `--run "$RUN"`（输入也可传 `$RUN/xxx.json` 绝对路径）；**`--output`/`--run` 不得指向 Skill 安装目录或其子目录**（脚本会直接拒绝）。
 - "上一批完成"的定义以**每路 JSON 文件存在且校验通过为准**，不以调用已返回为准；落盘失败当场重写。
 
 **多路执行节奏**：
@@ -506,7 +507,7 @@ python3 {baseDir}/scripts/trusted_search.py "企业购置专用设备企业所�
 
 包内凭据分两类，规则不同：**用户的检索凭证（API Key）不得硬编码、不得写入公开包**，只能通过环境变量 `DKNOWC_API_KEY` 注入或本机配置文件持久化，且不得在对话中展示完整内容；**渠道注册发码通行码属例外**——它不是用户凭证，只能对本渠道的注册发码接口申请验证码，读不到任何检索数据，按渠道各配一条、可吊销可轮换，因此随包分发；它只出现在 `scripts/register_key.mjs` 的请求头常量里，不打印、不进日志、不进话术、不写入工作区。
 
-skills.sh Public 版 API Key 统一且只通过 `DKNOWC_API_KEY` 提供；读取顺序：进程环境变量 → 本机专用配置文件 `~/.config/dknowc/api_key`（XDG，600 权限）。不从命令行参数或其他旧环境变量读取。本 Skill 不包含 `config.ini`，接口地址和默认请求参数由脚本内置。`register_key.mjs` 注册成功自动把 Key 持久化到 `~/.config/dknowc/api_key`（不写入、不改写任何 shell 配置文件；历史 Key 块如需清理请用户自行处理；业务脚本直读，无需重启宿主）；任何情况下都不返回明文 API Key，只返回掩码与写入路径；写入失败时停止检索并提示修复权限。
+本 Skill 的 API Key 统一且只通过 `DKNOWC_API_KEY` 提供；读取顺序：进程环境变量 → 本机专用配置文件 `~/.config/dknowc/api_key`（XDG，600 权限）。不从命令行参数或其他旧环境变量读取。本 Skill 不包含 `config.ini`，接口地址和默认请求参数由脚本内置。`register_key.mjs` 注册成功自动把 Key 持久化到 `~/.config/dknowc/api_key`（不写入、不改写任何 shell 配置文件；历史 Key 块如需清理请用户自行处理；业务脚本直读，无需重启宿主）；任何情况下都不返回明文 API Key，只返回掩码与写入路径；写入失败时停止检索并提示修复权限。
 
 可信搜索配置（**V2 接口**）：
 

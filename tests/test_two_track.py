@@ -90,7 +90,7 @@ def main():
     PARTIAL = {"agent_track": {"require_complete": False}}
     v, _ = verify({
         "fact_basis": {"verdict": "pass", "basis": "逐条核对适用对象",
-                       "evidence": ["[10] 沪府规〔2025〕8号第五条"]},
+                       "evidence": ["[1] 沪府规〔2025〕8号第五条"]},
         "binding": {"verdict": "pass", "basis": "抽查角标", "evidence": ["[1]"]},
     }, config=PARTIAL)
     check("结构化-有证据判通过",

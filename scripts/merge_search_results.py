@@ -595,9 +595,19 @@ def main() -> None:
                     if a < b:
                         drop_set.add(b)      # 完全一致：保留先出现的
                 elif tb.startswith(ta) or tb.endswith(ta):
-                    drop_set.add(b)          # b 是带标题前缀的污染超集段
+                    # 2026-12-23：只有“多出部分像标题”（≤40字、无句末标点）
+                    # 才是标题拼进正文的污染超集；否则是合法长稿（短段是其真子集）→ 弃短留长。
+                    extra = tb[len(ta):] if tb.startswith(ta) else tb[:len(tb) - len(ta)]
+                    if len(extra) <= 40 and not re.search(r"[。；;！!？?]", extra):
+                        drop_set.add(b)      # b 是带标题前缀的污染超集段
+                    else:
+                        drop_set.add(a)      # 短段是长段的真子集 → 保留长段
                 elif ta.startswith(tb) or ta.endswith(tb):
-                    drop_set.add(a)          # a 才是污染段
+                    extra = ta[len(tb):] if ta.startswith(tb) else ta[:len(ta) - len(tb)]
+                    if len(extra) <= 40 and not re.search(r"[。；;！!？?]", extra):
+                        drop_set.add(a)      # a 是带标题前缀的污染超集段
+                    else:
+                        drop_set.add(b)      # 长段合法 → 保留长段（a）
         if drop_set:
             article["段落"] = [p for i, p in enumerate(paras) if i not in drop_set]
 

@@ -186,7 +186,7 @@ def check_product_identity() -> list:
     fm = _frontmatter(SKILL_ROOT / "SKILL.md")
     name = fm.get("name", "")
     version = fm.get("version", "")
-    if EXPECTED_PRODUCT_NAME not in name and "dknowc-trusted-search" not in name:
+    if EXPECTED_PRODUCT_NAME not in name:
         findings.append(
             f"SKILL.md: 产品身份不符（name={name!r}，应为「{EXPECTED_PRODUCT_NAME}」系列）——"
             "疑似被其他产品的同名文件覆盖")
@@ -198,7 +198,7 @@ def check_product_identity() -> list:
             text = changelog.read_text(encoding="utf-8")
         except OSError:
             text = ""
-        if version and f"## [{version}]" not in text and f"## {version}" not in text:
+        if version and f"## [{version}]" not in text:
             findings.append(
                 f"CHANGE_log.md: 缺少当前版本条目 ## [{version}]（SKILL.md/CHANGE_log 版本不一致）")
     return findings
