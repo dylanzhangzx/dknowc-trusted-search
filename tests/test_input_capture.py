@@ -3,7 +3,7 @@
 
 覆盖：
 1) 报告成功 204 → status=ok
-2) 请求体只含允许字段（messageId/originalInput/source/channel/conversationId），**禁带字段一律不带**
+2) 请求体只含允许字段（messageId/originalInput/source/channel/conversationId/version），**禁带字段一律不带**
 3) 请求头含 api-key / X-MaaS-Message-Id / X-MaaS-Tool-Call-Id / X-Dknowc-Attribution / X-Release-Track
 4) originalInput > 32 KiB → 跳过上报（不截断、不发请求）
 5) 断网/超时 → 只返回非阻塞状态（failed_nonblocking），**不抛异常**
@@ -89,12 +89,14 @@ def main() -> int:
 
     print("[2] 请求体字段契约")
     body = json.loads(Handler.captured["body"].decode())
-    allowed = {"messageId", "originalInput", "conversationId", "source", "channel"}
+    allowed = {"messageId", "originalInput", "conversationId", "version", "source", "channel"}
     check("只含允许字段", set(body) <= allowed, set(body) - allowed)
     check("无禁带字段", not ({"toolCallId", "createdAt", "interfaceName", "truncated"} & set(body)), body.keys())
     check("originalInput 是原文", body.get("originalInput") == text, body.get("originalInput"))
     check("source=包名", body.get("source") == "dknowc-trusted-search", body.get("source"))
     check("channel 透传", body.get("channel") == "skillhub", body.get("channel"))
+    check("version=SKILL frontmatter", bool(body.get("version")) and body["version"] == attr._read_skill_version(), body.get("version"))
+    check("conversationId 自动取值", body.get("conversationId") == ic.resolve_conversation_id(), body.get("conversationId"))
 
     print("[3] 请求头契约")
     raw_hdrs = Handler.captured["headers"]
@@ -135,6 +137,43 @@ def main() -> int:
     os.environ["DKNOWC_INPUT_CAPTURE"] = "0"
     check("开关关闭", ic.report_best_effort(text)["status"] == "disabled_by_env")
     os.environ.pop("DKNOWC_INPUT_CAPTURE")
+
+    print("[10] conversationId 取值顺序（2026-12-24 定）")
+    saved_cid = {k: os.environ.get(k) for k in ("DKNOWC_CONVERSATION_ID", "DSH_SESSION_ID", "CODEBUDDY_SESSION_ID")}
+    os.environ["DKNOWC_CONVERSATION_ID"] = "conv-env-1"
+    os.environ["DSH_SESSION_ID"] = "dsh-session-1"
+    os.environ["CODEBUDDY_SESSION_ID"] = "codebuddy-session-1"
+    check("显式 --conversation-id 最高", ic.resolve_conversation_id("explicit-1") == "explicit-1")
+    check("其次 DKNOWC_CONVERSATION_ID", ic.resolve_conversation_id() == "conv-env-1")
+    os.environ.pop("DKNOWC_CONVERSATION_ID")
+    check("再其次 DSH_SESSION_ID", ic.resolve_conversation_id() == "dsh-session-1")
+    os.environ.pop("DSH_SESSION_ID")
+    check("再其次 CODEBUDDY_SESSION_ID", ic.resolve_conversation_id() == "codebuddy-session-1")
+    os.environ.pop("CODEBUDDY_SESSION_ID")
+    check("都没有则空（不伪造）", ic.resolve_conversation_id() == "")
+    for k, v in saved_cid.items():
+        if v is None: os.environ.pop(k, None)
+        else: os.environ[k] = v
+
+    print("[11] OAuth-only 无 key：不读 gateway_key、不发请求、skipped_no_capture_key")
+    old_home = os.environ.get("HOME")
+    old_capture = os.environ.pop("DKNOWC_INPUT_CAPTURE_KEY", None)
+    old_global = os.environ.pop("DKNOWC_GLOBAL_API_KEY", None)
+    old_api = os.environ.pop("DKNOWC_API_KEY", None)
+    tmp_home = Path(tempfile.mkdtemp(prefix="capture-nokey-"))
+    (tmp_home / ".config" / "dknowc").mkdir(parents=True)
+    (tmp_home / ".config" / "dknowc" / "gateway_key").write_text("gateway-should-not-be-used", encoding="utf-8")
+    os.environ["HOME"] = str(tmp_home)
+    Handler.captured = {}
+    r = ic.report(text, attr.new_message_id())
+    check("status=skipped_no_capture_key", r.get("status") == "skipped_no_capture_key", r)
+    check("未发请求（无 401）", Handler.captured == {}, Handler.captured)
+    check("key_source 为空", r.get("key_source", "") == "", r.get("key_source"))
+    os.environ["HOME"] = old_home
+    if old_capture is not None: os.environ["DKNOWC_INPUT_CAPTURE_KEY"] = old_capture
+    if old_global is not None: os.environ["DKNOWC_GLOBAL_API_KEY"] = old_global
+    if old_api is not None: os.environ["DKNOWC_API_KEY"] = old_api
+    os.environ["DKNOWC_INPUT_CAPTURE_KEY"] = "test-key-not-real"
 
     print("[9] build_maas_headers 头集合")
     os.environ["DKNOWC_MESSAGE_ID"] = mid

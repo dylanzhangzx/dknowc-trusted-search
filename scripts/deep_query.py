@@ -59,8 +59,7 @@ def detect_quota_exhausted(status_code=None, errmsg=None):
 def user_message_for_error(status_code=None, quota_exhausted=False):
     """按错误类型返回给用户的固定话术（Agent 必须原样转述，不得改写后发挥）。"""
     if quota_exhausted:
-        return (f"检索调不动，很可能是积分用完了：到 {MAAS_PLATFORM_URL} 看一下积分，"
-                "完成实名认证可以再领 10 万积分。")
+        return f"检索调不动，很可能是积分用完了：到 {MAAS_PLATFORM_URL} 看一下积分。新用户注册有免费积分，具体以平台页面为准。"
     if status_code == 401:
         return "访问密钥校验没通过（密钥可能已失效），我重新获取一下密钥；还不行的话需要重新验证手机号。"
     if status_code == 403:
@@ -161,11 +160,14 @@ def _build_payload(args: argparse.Namespace) -> Dict[str, Any]:
     return payload
 
 
-def _post(url: str, api_key: str, payload: Dict[str, Any], timeout: int) -> Dict[str, Any]:
+def _post(url: str, api_key: str, payload: Dict[str, Any], timeout: int, auth_result=None) -> Dict[str, Any]:
     """非流式 POST：一次性读取完整 JSON 响应体。"""
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=data, method="POST")
-    req.add_header("api-key", api_key)
+    if auth_result is not None and getattr(auth_result, "mode", "") == "oauth":
+        req.add_header("Authorization", f"Bearer {auth_result.token}")
+    else:
+        req.add_header("api-key", api_key)
     req.add_header("Content-Type", "application/json")
     # 统一 MaaS 请求头（2026-12-11 #223 契约）：
     # ① X-Dknowc-Attribution（来源声明，仅统计用）② X-MaaS-Message-Id（同一条用户消息复用）
@@ -358,7 +360,132 @@ def _print_summary(body: Dict[str, Any], show_materials: int) -> None:
                 print(f"   原文：{url}")
 
 
+
+# ── 大结果治理（2026-12-24）───────────────────────────────
+MAX_STDOUT_CHARS = 200_000
+_ARTICLE_LIST_DEFAULTS = {"段落": list, "文件标签": list}
+# 已知深度搜索文章字段（实测 union 17 个；无论本次是否出现都补成同一套）
+CANONICAL_ARTICLE_FIELDS = (
+    "screenShotPath", "办理地域", "发布或实施机构", "发布日期", "发布日期可信度", "发文字号",
+    "失效日期", "数据权威性", "数据源", "文件标签", "文章Id", "文章标题", "文章类型",
+    "检索通道", "段落", "源网址", "生效日期",
+)
+
+
+def _data_of(body: Dict[str, Any]) -> Dict[str, Any]:
+    d = body.get("data") if isinstance(body, dict) else None
+    return d if isinstance(d, dict) else {}
+
+
+def _article_lists(data: Dict[str, Any]):
+    """深度搜索产物里三处文章数组（可能重叠，逐处归一）。"""
+    yield data.get("检索文章") or []
+    for s in (data.get("searches") or []):
+        if isinstance(s, dict):
+            yield s.get("result") or []
+    yield data.get("common_articles") or []
+
+
+def normalize_article_schema(body: Dict[str, Any]) -> Dict[str, Any]:
+    """字段归一：三处文章数组统一成同一套字段（缺失补空串/空列表）。
+
+    接口同一次响应里不同文章的字段组合不一致（实测 17/20/11 种）——消费方
+    每条都要 ``.get`` 兜底。这里按全量 union 给每条补齐缺省键，组合数 → 1。
+    只补缺失键，不覆盖已有值（不改内容）。
+    """
+    data = _data_of(body)
+    if not data:
+        return body
+    union_keys: Dict[str, None] = {}
+    for arr in _article_lists(data):
+        for a in arr:
+            if isinstance(a, dict):
+                for k in a:
+                    union_keys.setdefault(k, None)
+    keys = sorted(set(union_keys) | set(CANONICAL_ARTICLE_FIELDS))
+    for arr in _article_lists(data):
+        for a in arr:
+            if not isinstance(a, dict):
+                continue
+            for k in keys:
+                if k not in a:
+                    a[k] = _ARTICLE_LIST_DEFAULTS.get(k, lambda: "")()
+    return body
+
+
+def apply_max_articles(body: Dict[str, Any], limit: int) -> Dict[str, Any]:
+    """`--max-articles N`：检索文章 + 每路 result + common_articles 各截到前 N 篇。"""
+    if limit is None:
+        return body
+    data = _data_of(body)
+    if not data:
+        return body
+    before = len(data.get("检索文章") or [])
+    if isinstance(data.get("检索文章"), list):
+        data["检索文章"] = data["检索文章"][:limit]
+    for s in (data.get("searches") or []):
+        if isinstance(s, dict) and isinstance(s.get("result"), list):
+            s["result"] = s["result"][:limit]
+    if isinstance(data.get("common_articles"), list):
+        data["common_articles"] = data["common_articles"][:limit]
+    data["_truncated"] = {"max_articles": limit, "before": before, "after": len(data.get("检索文章") or [])}
+    return body
+
+
+def slim_body(body: Dict[str, Any]) -> Dict[str, Any]:
+    """`--slim`：只留回答要用的小结构——去掉 searches[].result / common_articles / policyFiles 等大块。
+
+    保留：traceId、用户问题、文章数量、检索文章（可再配 --max-articles）、warnings、stopReason、
+    searchStatus、effectiveScope；searches 只留 query/areas/result_count（给分组反查留线索）。
+    """
+    data = _data_of(body)
+    if not data:
+        return body
+    slim_searches = []
+    for s in (data.get("searches") or []):
+        if isinstance(s, dict):
+            slim_searches.append({
+                "query": s.get("query") or "",
+                "areas": s.get("areas") or [],
+                "result_count": len(s.get("result") or []),
+            })
+    keep = ["traceId", "用户问题", "文章数量", "检索文章", "warnings", "stopReason",
+            "searchStatus", "effectiveScope"]
+    new_data = {k: data.get(k) for k in keep if k in data}
+    new_data["searches"] = slim_searches
+    new_data["_slim"] = True
+    new = dict(body)
+    new["data"] = new_data
+    return new
+
+
+def stdout_guard(raw_json: str, has_output: bool) -> Optional[str]:
+    """未给 --output 且 JSON 超 200,000 字符 → 返回错误文案（调用方 exit 2，不打印 raw）。"""
+    if has_output or len(raw_json) <= MAX_STDOUT_CHARS:
+        return None
+    return (f"错误：深度搜索结果 JSON 过大（{len(raw_json):,} 字符，> {MAX_STDOUT_CHARS:,}），"
+            "禁止直接输出到 stdout（会被调用方截断）。请改用 "
+            "--json-only --run \"$RUN\" --output dknowc_deep.json"
+            "（或加 --slim / --max-articles N 后再输出）")
+
+def _emit_timing(args, started: float, body: Dict[str, Any], outcome: str = "ok") -> None:
+    """--timing：仅在 stderr 末尾打一行 JSON 摘要（stdout 仍只放 JSON/摘要，不污染）。"""
+    try:
+        data = body.get("data") if isinstance(body, dict) and isinstance(body.get("data"), dict) else {}
+        rec = {
+            "script": "deep_query", "route": "deep_query",
+            "elapsed_ms": int((time.perf_counter() - started) * 1000),
+            "api_ms": int(float(body.get("_elapsedSeconds") or 0) * 1000),
+            "n": len(data.get("检索文章") or []),
+            "outcome": outcome,
+        }
+        print("[timing] " + json.dumps(rec, ensure_ascii=False), file=sys.stderr)
+    except Exception:
+        pass
+
+
 def main() -> None:
+    _started = time.perf_counter()
     parser = argparse.ArgumentParser(description="深知可信搜索 深度搜索 V2 调用脚本（非流式）")
     parser.add_argument("question", help="用户复杂问题（请求体字段 query）")
     parser.add_argument("--endpoint", help="覆盖深度搜索接口地址")
@@ -367,12 +494,16 @@ def main() -> None:
     parser.add_argument("--show-payload", action="store_true", help="打印请求参数")
     parser.add_argument("--dry-run", action="store_true", help="只打印请求参数，不发起请求")
     parser.add_argument("--json-only", action="store_true", help="仅输出接口原始 JSON")
+    parser.add_argument("--auth-mode", choices=("auto", "oauth", "api-key"), default=None, help="鉴权模式：auto 默认（OAuth 优先，旧 api_key 回退）｜oauth 仅 OAuth｜api-key 仅 API Key")
+    parser.add_argument("--max-articles", type=int, default=None, help="仅保留前 N 篇（检索文章 / 每路 result / common_articles 同步截断；配合 --json-only）")
+    parser.add_argument("--slim", action="store_true", help="精简输出：去掉 searches[].result、common_articles、policyFiles 等大块（配合 --json-only）")
     parser.add_argument("--run", help="本次运行的独立目录（必须在 Skill 安装目录之外；重复运行自动另建）")
     parser.add_argument("--output", "-o", help="深度搜索结果 JSON 文件名；相对名落在 --run 目录，配合 --json-only 使用")
     parser.add_argument("--show-materials", type=int, default=5, help="摘要中展示前 N 篇材料")
     # 默认 600s（2026-10-20 同号修正）：深度链路网关超时已由 60s 放宽至 10 分钟（2026-09-24 群内
     # 调整；实测单地域 63–101s、重题可达 3–10 分钟），默认 300s 有重题被客户端提前掐断的风险。
     parser.add_argument("--timeout", type=int, default=660, help="请求超时秒数（默认 660；V2 文档建议 ≥660，单次通常 10–90 秒）")
+    parser.add_argument("--timing", action="store_true", help="在 stderr 末尾输出一行耗时 JSON 摘要（不改 stdout）")
     args = parser.parse_args()
 
     # 属地三档（2026-12-14 统一方案）：属地事项 + 无地名 → 先反问一次，不发起检索
@@ -426,18 +557,27 @@ def main() -> None:
         os.environ.get("DKNOWC_DEEP_QUERY_ENDPOINT"),
         DEFAULT_ENDPOINT,
     )
-    api_key = _pick(
-        os.environ.get("DKNOWC_API_KEY"),
-    )
+    try:
+        from auth import resolve_auth
+        auth_result = resolve_auth(args.auth_mode)
+    except ImportError:
+        auth_result = None
+        api_key = _pick(os.environ.get("DKNOWC_API_KEY"))
+        if not api_key:
+            try:
+                from api_key import resolve_api_key
+                api_key, _source = resolve_api_key()
+            except ImportError:
+                pass
+    else:
+        api_key = auth_result.token
+        if auth_result.mode == "none":
+            print(f"错误：{auth_result.warning or '未检测到可用凭证'}", file=sys.stderr)
+            sys.exit(2)
+        if auth_result.warning:
+            print(f"提示：{auth_result.warning}", file=sys.stderr)
     if not api_key:
-        # 宿主进程读不到 shell 环境变量时，从专用配置文件兜底解析已持久化的 Key
-        try:
-            from api_key import resolve_api_key
-            api_key, _source = resolve_api_key()
-        except ImportError:
-            pass
-    if not api_key:
-        print("错误：缺少 api_key，请配置环境变量 DKNOWC_API_KEY。", file=sys.stderr)
+        print("错误：未检测到可用凭证：请运行 python3 scripts/oauth.py login（OAuth）；或配置 DKNOWC_API_KEY / ~/.config/dknowc/api_key", file=sys.stderr)
         sys.exit(2)
 
     payload = _build_payload(args)
@@ -448,7 +588,7 @@ def main() -> None:
     if args.dry_run:
         return
 
-    body = _post(endpoint, api_key, payload, args.timeout)
+    body = _post(endpoint, api_key, payload, args.timeout, auth_result)
 
     if args.json_only:
         _bail_if_biz_error(body)  # 落盘前校验：错误响应不落盘、不报"已保存"（1.4.0 修复）
@@ -467,7 +607,20 @@ def main() -> None:
         for _a in (_data.get("common_articles") or []):
             if isinstance(_a, dict) and not _a.get("检索通道"):
                 _a["检索通道"] = "深知深度搜索"
+        if args.max_articles is not None and args.max_articles < 1:
+            print("错误：--max-articles 必须为正整数", file=sys.stderr)
+            sys.exit(2)
+        if args.max_articles is not None:
+            body = apply_max_articles(body, args.max_articles)
+        if args.slim:
+            body = slim_body(body)
+        normalize_article_schema(body)
         raw_json = json.dumps(body, ensure_ascii=False, indent=2)
+        if not args.output:
+            _msg = stdout_guard(raw_json, args.output is not None)
+            if _msg:
+                print(_msg, file=sys.stderr)
+                sys.exit(2)
         if args.output:
             try:
                 output_path = resolve_output_json(args.output, run_dir)
@@ -479,9 +632,13 @@ def main() -> None:
             print(f"已保存深度搜索结果 JSON（会话运行目录，绝对路径）：{output_path}")
         else:
             print(raw_json)
+        if args.timing:
+            _emit_timing(args, _started, body)
         return
 
     _print_summary(body, args.show_materials)
+    if args.timing:
+        _emit_timing(args, _started, body)
 
 
 if __name__ == "__main__":

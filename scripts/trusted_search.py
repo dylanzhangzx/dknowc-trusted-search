@@ -21,6 +21,7 @@ import os
 import re
 import socket
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -64,8 +65,7 @@ def detect_quota_exhausted(status_code=None, errmsg=None):
 def user_message_for_error(status_code=None, quota_exhausted=False):
     """按错误类型返回给用户的固定话术（Agent 必须原样转述，不得改写后发挥）。"""
     if quota_exhausted:
-        return (f"检索调不动，很可能是积分用完了：到 {MAAS_PLATFORM_URL} 看一下积分，"
-                "完成实名认证可以再领 10 万积分。")
+        return f"检索调不动，很可能是积分用完了：到 {MAAS_PLATFORM_URL} 看一下积分。新用户注册有免费积分，具体以平台页面为准。"
     if status_code == 401:
         return "访问密钥校验没通过（密钥可能已失效），我重新获取一下密钥；还不行的话需要重新验证手机号。"
     if status_code == 403:
@@ -191,10 +191,13 @@ def _build_payload(args: argparse.Namespace) -> Dict[str, Any]:
     return payload
 
 
-def _post(url: str, api_key: str, payload: Dict[str, Any], timeout: int) -> Dict[str, Any]:
+def _post(url: str, api_key: str, payload: Dict[str, Any], timeout: int, auth_result=None) -> Dict[str, Any]:
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=data, method="POST")
-    req.add_header("api-key", api_key)
+    if auth_result is not None and getattr(auth_result, "mode", "") == "oauth":
+        req.add_header("Authorization", f"Bearer {auth_result.token}")
+    else:
+        req.add_header("api-key", api_key)
     req.add_header("Content-Type", "application/json")
     # 统一 MaaS 请求头（2026-12-11 #223 契约）：
     # ① X-Dknowc-Attribution（来源声明，仅统计用）② X-MaaS-Message-Id（同一条用户消息复用）
@@ -395,7 +398,27 @@ def _mark_citability(article: Dict[str, Any]) -> None:
         article["不可引用原因"] = "接口未返回可引用的正文段落"
 
 
+def _emit_timing(args, started: float, api_seconds: float, body: Dict[str, Any], outcome: str = "ok") -> None:
+    """--timing：仅在 stderr 末尾打一行 JSON 摘要（stdout 仍只放 JSON/摘要，不污染）。"""
+    try:
+        data = _data(body) if isinstance(body, dict) else {}
+        arts = data.get("检索文章") or []
+        rec = {
+            "script": "trusted_search", "route": "trusted_search",
+            "search_type": getattr(args, "search_type", None),
+            "search_channel": getattr(args, "search_channel", None),
+            "elapsed_ms": int((time.perf_counter() - started) * 1000),
+            "api_ms": int(api_seconds * 1000),
+            "n": len(arts),
+            "outcome": outcome,
+        }
+        print("[timing] " + json.dumps(rec, ensure_ascii=False), file=sys.stderr)
+    except Exception:
+        pass
+
+
 def main() -> None:
+    _started = time.perf_counter()
     parser = argparse.ArgumentParser(description="深知可信搜索调用脚本（V2 接口，1.6.0 起）")
     parser.add_argument("query", help="用户搜索问题")
     parser.add_argument("--endpoint", help="覆盖可信搜索接口地址（默认 V2：open-api/maas/dependable/v2/search）")
@@ -436,9 +459,11 @@ def main() -> None:
     parser.add_argument("--show-payload", action="store_true", help="打印请求参数")
     parser.add_argument("--dry-run", action="store_true", help="只打印请求参数，不发起请求")
     parser.add_argument("--json-only", action="store_true", help="仅输出原始 JSON")
+    parser.add_argument("--auth-mode", choices=("auto", "oauth", "api-key"), default=None, help="鉴权模式：auto 默认（OAuth 优先，旧 api_key 回退）｜oauth 仅 OAuth｜api-key 仅 API Key")
     parser.add_argument("--run", help="本次运行的独立目录（必须在 Skill 安装目录之外；重复运行自动另建）")
     parser.add_argument("--output", "-o", help="搜索结果 JSON 文件名；相对名落在 --run 目录，配合 --json-only 使用")
     parser.add_argument("--timeout", type=int, default=60, help="请求超时秒数")
+    parser.add_argument("--timing", action="store_true", help="在 stderr 末尾输出一行耗时 JSON 摘要（不改 stdout）")
     args = parser.parse_args()
 
     # 地域三档行为（2026-12-14 统一方案 v1.1 §二/§B6）：
@@ -523,19 +548,27 @@ def main() -> None:
         os.environ.get("DKNOWC_KNOW_SEARCH_ENDPOINT"),
         DEFAULT_ENDPOINT,
     )
-    api_key = _pick(
-        os.environ.get("DKNOWC_API_KEY"),
-    )
+    try:
+        from auth import resolve_auth
+        auth_result = resolve_auth(args.auth_mode)
+    except ImportError:
+        auth_result = None
+        api_key = _pick(os.environ.get("DKNOWC_API_KEY"))
+        if not api_key:
+            try:
+                from api_key import resolve_api_key
+                api_key, _source = resolve_api_key()
+            except ImportError:
+                pass
+    else:
+        api_key = auth_result.token
+        if auth_result.mode == "none":
+            print(f"错误：{auth_result.warning or '未检测到可用凭证'}", file=sys.stderr)
+            sys.exit(2)
+        if auth_result.warning:
+            print(f"提示：{auth_result.warning}", file=sys.stderr)
     if not api_key:
-        # 宿主进程读不到 shell 环境变量时，从专用配置文件兜底解析已持久化的 Key
-        try:
-            from api_key import resolve_api_key
-            api_key, _source = resolve_api_key()
-        except ImportError:
-            pass
-
-    if not api_key:
-        print("错误：缺少 api_key，请配置环境变量 DKNOWC_API_KEY。", file=sys.stderr)
+        print("错误：未检测到可用凭证：请运行 python3 scripts/oauth.py login（OAuth）；或配置 DKNOWC_API_KEY / ~/.config/dknowc/api_key", file=sys.stderr)
         sys.exit(2)
 
     payload = _build_payload(args)
@@ -546,7 +579,9 @@ def main() -> None:
     if args.dry_run:
         return
 
-    body = _post(endpoint, api_key, payload, args.timeout)
+    _api_started = time.perf_counter()
+    body = _post(endpoint, api_key, payload, args.timeout, auth_result)
+    _api_seconds = time.perf_counter() - _api_started
     if args.json_only:
         _bail_if_biz_error(body)  # 落盘前校验：错误响应不落盘、不报"已保存"（1.4.0 修复）
         # 检索通道打标（1.5.0）：每篇检索文章注入 检索通道="深知可信搜索"，供 merge →
@@ -576,8 +611,12 @@ def main() -> None:
             print(f"已保存搜索结果 JSON（会话运行目录，绝对路径）：{output_path}")
         else:
             print(raw_json)
+        if args.timing:
+            _emit_timing(args, _started, _api_seconds, body)
         return
     _print_summary(body, args.max_articles, args.max_paragraphs, args.paragraph_chars, args.search_type)
+    if args.timing:
+        _emit_timing(args, _started, _api_seconds, body)
 
 
 if __name__ == "__main__":

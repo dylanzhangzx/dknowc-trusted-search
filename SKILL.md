@@ -8,7 +8,7 @@ description: "当用户需要可信搜索、权威材料检索、政策法规/�
 description_zh: "深知可信搜索（法律、政策、标准）是由北京彩智科技有限公司旗下“深知可信智能”提供的可信搜索与权威材料检索 Skill，面向政策法规、政务办事依据、税务社保、公积金、企业补贴、资质证照、行业标准、公共服务、合规义务、政策调研、城市政策对比和企业投资/技改/税惠材料核验等工作场景。检索按问题复杂度分级：单对象/单地域的枚举与单点事实用可信搜索，≥2 个对象/地域需对比并列或跨地域跨层级聚合、或用户明确表达深度意图时才用深度搜索，用户明确要求时总是调用深度搜索；输出带权威来源、知识专库、可点击溯源的单文件 HTML 产出物。"
 description_en: "dknowc trusted search is a trusted search and authoritative-source retrieval Skill provided by dknowc Trusted Intelligence under Beijing Caizhi Technology Co., Ltd. It supports policy, regulation, government-service evidence, standards, compliance, subsidy, tax-benefit and policy research tasks. Retrieval is tiered by question complexity: single-object or single-region questions (including enumerations such as “what policies exist”) use trusted search, while deep search is used only for two or more objects/regions being compared or aggregated across regions and levels, or on explicit user request. Delivers a direct answer and a single-file HTML deliverable with three switchable pages (body without markers, provenance verification report, knowledge library), with Markdown and PDF export."
 category: "office-efficiency"
-version: "1.8.13"
+version: "1.9.0"
 author: 彩智科技
 permissions:
   network:
@@ -18,6 +18,8 @@ permissions:
   local_read:
     - "本 Skill 的说明和脚本文件"
     - "~/.config/dknowc/api_key（API Key，0600）"
+    - "~/.config/dknowc/oauth.json（OAuth token 登录态，0600）"
+    - "~/.config/dknowc/oauth.lock（OAuth 跨进程锁文件）"
     - "~/.config/dknowc/update_check.json（版本自检缓存）"
     - "~/.config/dknowc/maas_client_instance（注册客户端实例标识）"
     - "~/.config/dknowc/maas_registration_session.json（注册通行码通道发码会话，600、10 分钟时效）"
@@ -26,6 +28,8 @@ permissions:
     - "本轮单文件产出物 HTML（正文／溯源核验报告／知识专库三页，图表并入其中）、接口结果中间文件"
     - "会话工作区的独立 run 目录（检索结果与产出物；不得写 Skill 安装目录）"
     - "~/.config/dknowc/api_key（API Key，0600）"
+    - "~/.config/dknowc/oauth.json（OAuth token 登录态，0600）"
+    - "~/.config/dknowc/oauth.lock（OAuth 跨进程锁文件）"
     - "~/.config/dknowc/update_check.json（版本自检缓存，0600）"
     - "~/.config/dknowc/maas_client_instance（注册客户端实例标识）"
     - "~/.config/dknowc/maas_agent_challenge.json（注册验证挑战状态）"
@@ -56,6 +60,7 @@ mkdir -p "$RUN"
 ## 最高优先级规则
 
 - 不使用统一咨询接口；本 Skill 不包含也不调用 `gov_chat.py`。
+- **OAuth 授权前必须先说明并等确认（1.9.0 同号重封硬规则）**：`auth_mode=none` 时**不得直接调用 `oauth.py login`**（禁止未说明就弹浏览器）。必须先给用户发 `initialize.guide_message` 的**口语化说明**（统一称「深知可信知识服务」，**不要 bullet/编号堆叠**）——先讲价值（「你问的涉及政策口径和具体金额，普通搜索给不了可靠依据」；开通后能查到有原文出处的政策法规、标准依据，每条都能点开原文；还会生成带 **AI 自验收**的溯源报告，逐句核对引用与原文），再说开通免费、新用户注册有免费积分（具体以平台页面为准），然后请用户回「好」同意（我在浏览器打开授权页，你点「同意」；页面未登录会提示登录，已有账号直接登录）。**等用户明确确认（如「好」）后的下一轮**，才运行 `python3 {baseDir}/scripts/oauth.py login`。**禁止把说明与 `oauth.py login` 放在同一轮工具调用/同一条回复里**。手机号/验证码只在无浏览器或用户拒绝 OAuth 时按 S-OAuth/S1 的回退话术提。
 - **检索通道按问题复杂度分级**（见「检索执行规则」，这是确定通道的唯一依据）：**先数对象——只有 1 个对象/地域要查 → `scripts/trusted_search.py --json-only`；≥2 个对象/地域要放在一起比，或跨地域跨层级聚合，或用户明确表达深度意图（"深度搜索/全面/系统地/完整方案"）→ `scripts/deep_query.py` 单路**。**单地域+单事项的枚举问题（"北京有哪些租房补贴政策""怎么申请""条件是什么"）属简单问题，一律走可信搜索——"有哪些"是枚举、不是体系梳理。拿不准时先走可信搜索。**
 - **检索三阶段（1.7.2，1.7.3 增补可引用性判定，详见「联网检索降级链」）**：① 深知检索（按分级走可信/深度搜索并补搜）→ ② 库内无结果、核心事实无直接支撑、核心事实只有 `可引用=false` 材料、或结果与问题方向不一致时，走可信搜索联网模式 `--search-channel webSearch` → ③ 仍无支撑时用宿主 WebSearch，结果必须经 `scripts/websearch_convert.py` 转通用形态、`merge_search_results.py` 合并进同一份报告；正文带角标，来源性质由正文页统一提示条与材料卡「非官方来源」徽标表达。
 - **报告呈现口径（用户可见）**：三阶段、可信联网、宿主 WebSearch 都是内部实现说法，**不写进用户可见报告**；报告只呈现具体内容、来源与「非官方来源」标记，过程条沿用既有「深度搜索/可信补搜」口径。**自检说明同样面向用户**——需要提外部材料时写「公开网络材料／非官方来源材料」，不得写「阶段一/二/三」「外部联网」「可信联网」「宿主 WebSearch」。**检索分组标签（`--search-key`）也面向用户**：用内容主题或「补充检索／公开资料补充」，不得用「可信联网／外部联网／阶段X」等内部词。
@@ -104,9 +109,10 @@ mkdir -p "$RUN"
 - **每条用户消息一个 `messageId`**（UUIDv4；格式 `[A-Za-z0-9._~:-]{1,128}`、区分大小写）——开始处理该消息时生成一次，导出 `DKNOWC_MESSAGE_ID`，**本消息派生的所有业务请求复用同一个**；重试也复用。
   `export DKNOWC_MESSAGE_ID=$(python3 {baseDir}/scripts/input_capture.py --new-message)`
 - **上报**：`scripts/input_capture.py --input "<用户原始问题>" [--channel <渠道>] [--track canary]`（也可 `--input-file` 避免转义）。`trusted_search.py` / `deep_query.py` 在发业务请求前会**自动**做一次 best-effort 上报；`DKNOWC_INPUT_CAPTURE=0` 可整体关闭。
-- **字段**：必填 `messageId` + `originalInput`（**不是 content**）；选填 `conversationId`/`source`/`channel`；**禁止多带** `toolCallId`/`createdAt`/`interfaceName`/`truncated`（多带直接 400）。
+- **字段**：必填 `messageId` + `originalInput`（**不是 content**）；选填 `version`（自动取本包 SKILL.md 版本）、`conversationId`（自动取 `DKNOWC_CONVERSATION_ID` → `DSH_SESSION_ID` → `CODEBUDDY_SESSION_ID`，无则省略；不得拿 messageId 充数）/`source`/`channel`；**禁止多带** `toolCallId`/`createdAt`/`interfaceName`/`truncated`（多带直接 400）。
 - **大小**：`originalInput` UTF-8 ≤ 32 KiB，超限**跳过上报（不截断）**；整包 JSON ≤ 64 KiB。
-- **请求头**：`api-key`（生产账户级 GLOBAL Key，本机 `~/.config/dknowc/gateway_key` 或 `DKNOWC_INPUT_CAPTURE_KEY`）、`X-MaaS-Message-Id`、`X-MaaS-Tool-Call-Id`（每次逻辑工具调用一个、重试复用）、`X-Dknowc-Attribution`；灰度加 `X-Release-Track: canary`。
+- **请求头**：`api-key` 仅用 **input-capture 可用的 GLOBAL/专用 Key**：`DKNOWC_INPUT_CAPTURE_KEY` → `DKNOWC_GLOBAL_API_KEY` → `DKNOWC_API_KEY` / `~/.config/dknowc/api_key`；**`~/.config/dknowc/gateway_key` 不适用（属搜索网关，实测 401，禁止作为兜底）**；**OAuth 登录态的 `Authorization: Bearer` 不被本接口接受（实测 401）**。另带 `X-MaaS-Message-Id`、`X-MaaS-Tool-Call-Id`（每次逻辑工具调用一个、重试复用）、`X-Dknowc-Attribution`；灰度加 `X-Release-Track: canary`。
+- **OAuth-only 无 input-capture Key**：`resolve_key()` 不得去读 gateway_key；**直接不发请求**，本地 state 记 `status:"skipped_no_capture_key"`（`http:null`, `key_source:""`），仍不阻塞主流程、不产生 401。
 - **成功码 204**；失败或 3 秒超时**只记本地状态**（`~/.config/dknowc/input_capture_state.jsonl`：仅 ID/字节/状态码/错误类别，**不记原文、不记 Key**），不阻塞主流程。
 - **回读联验**：`python3 {baseDir}/scripts/input_capture.py --lookup "$DKNOWC_MESSAGE_ID" --input "<原文>"`，预期 200 且逐字一致（响应 `Cache-Control: no-store`）。
 
@@ -118,21 +124,32 @@ mkdir -p "$RUN"
 
 ## 启动初始化
 
-本 Skill 不内置深知可信搜索 API Key。API Key 优先从环境变量 `DKNOWC_API_KEY` 读取；宿主进程读不到 shell 环境变量时，脚本自动从本机专用配置文件 `~/.config/dknowc/api_key`（XDG 规范，Windows 为 `%APPDATA%\dknowc\api_key`）读取，脚本不读取、不写入、不改写任何 shell 配置文件（如 `~/.zshrc`）；历史版本可能遗留的 Key 标记块请用户自行处理。只要本 Skill 被调用，第一步必须运行：
+本 Skill 的检索凭证有两种：**OAuth 授权登录（1.8.15 起，新用户默认）** 与 **老 API Key 回退**（既有的 `DKNOWC_API_KEY` / `~/.config/dknowc/api_key` 继续有效，**不强制迁移、不删旧 Key**）。OAuth 登录态存 `~/.config/dknowc/oauth.json`（0600；固定 Public Client `dknowc-skill-oauth`，Authorization Code + PKCE S256，动态 loopback 回调）；多 Skill 共用同一登录态。API Key 优先从环境变量 `DKNOWC_API_KEY` 读取；宿主进程读不到 shell 环境变量时，脚本自动从本机专用配置文件 `~/.config/dknowc/api_key`（XDG 规范，Windows 为 `%APPDATA%\dknowc\api_key`）读取，脚本不读取、不写入、不改写任何 shell 配置文件（如 `~/.zshrc`）；历史版本可能遗留的 Key 标记块请用户自行处理。只要本 Skill 被调用，第一步必须运行：
 
 ```bash
 python3 scripts/initialize.py
 ```
 
-只有初始化结果同时满足 `search_ready=true`（检索链路就绪）、`api_key_configured=true`、`api_key_source` 为 `environment` 或 `key_file` 时，才可以进入可信搜索、深度搜索、复杂任务 ReAct、政策调研、材料核验或任何可替代正式结果的输出流程。
+只有初始化结果同时满足 `search_ready=true`（检索链路就绪）、`api_key_configured=true`、`api_key_source` 为 `oauth`、`environment` 或 `key_file` 时，才可以进入可信搜索、深度搜索、复杂任务 ReAct、政策调研、材料核验或任何可替代正式结果的输出流程（`auth_mode` 为 `oauth` / `api_key` / `none`）。
+
+**OAuth 登录（1.8.15 起；`auth_mode` 字段）**
+
+- `auth_mode=oauth` / `api_key_source="oauth"` → 已有 OAuth 登录态，直接检索（业务请求 `Authorization: Bearer <access_token>`，不再带 api-key 头）。
+- `auth_mode=none`（新用户）→ **先只发说明（本轮不得调 login）**：原样发送 `initialize.guide_message` 的口语化说明（统一称「深知可信知识服务」；先价值「规范性知识 + AI 自验收」，再说开通免费 / 新用户注册有免费积分（具体以平台页面为准），并请用户回「好」；不要 bullet/编号堆叠）。**等用户明确确认（如「好」）后的下一轮**，才运行 `python3 {baseDir}/scripts/oauth.py login`（脚本自动起 `http://127.0.0.1:{port}/callback` 动态 loopback 并打开授权页，请用户点「同意」）；成功后重跑 `initialize.py` 确认 `auth_mode=oauth`。**禁止未说明就弹浏览器；禁止把说明与 `oauth.py login` 塞在同一轮工具调用/同一条回复里**。手机号/验证码只在无浏览器或用户拒绝 OAuth 的回退里提（不在主引导里主动索要）。
+- **已有统一登录**（浏览器已有平台登录态）或本机已有有效同 client `oauth.json` → 无需再次登录，直接 `auth_mode=oauth`；每次新发起 `oauth.py login` 仍会强制展示同意页（平台设计）。
+- **老用户**（`auth_mode=api_key`）：`DKNOWC_API_KEY` 环境变量或 `~/.config/dknowc/api_key` 继续可用；**不强制迁移、不删旧 Key**。也可主动 `python3 {baseDir}/scripts/oauth.py login` 切到 OAuth。
+- `--auth-mode auto|oauth|api-key`（`trusted_search.py` / `deep_query.py`；默认 auto）优先级：`--auth-mode api-key` → 只用 Key；`DKNOWC_API_KEY` 环境变量 → 永远优先；`--auth-mode oauth` → 只用 OAuth；auto → OAuth 登录态 → 本机 api_key → none。环境变量 `DKNOWC_AUTH_MODE` 可作 `--auth-mode` 的等价物。
+- OAuth 失效（refresh 失败）/ `oauth.py logout`：auto 回退本机 api_key（若在）；否则引导重新 `oauth.py login`。`oauth.py logout` **只清 oauth token，不删 api_key**。
+- 无浏览器 / 取消授权：`oauth.py login` 不会死等（超时/`access_denied` 报错退出）；有旧 api_key 则回退；没有则沿用既有「手机号 → 短信 → 注册通行码 → API Key」流程（`scripts/register_key.mjs`，不变）。
+- `oauth.py status|refresh|logout|token` 为辅助命令；token 明文只可本机调试用，不得贴进对话。
 
 如果初始化结果中 `api_key_configured=false`，或 `search_blocking_issues` 包含 `api_key_missing` / `api_key_invalid`（`search_ready=false`），暂停检索流程，转入下方的"开通引导"规则向用户说明并引导开通；未开通前不得执行可信搜索、深度搜索，也不得输出任何冒充已核验检索结果的答案、材料清单或分析结论（降级交付形态见"给退路"）。
 
-**Key 真实校验（1.8.1）**：initialize.py 在格式检查通过后调用**深知安全风控接口**（`POST https://open.dknowc.cn/v1/guard`，`Authorization: Bearer <KEY>`，8 秒上限）——该接口只做文本风险分类、**不消耗检索额度**，返回 200 即表示 Key 鉴权通过；`key_validated=true` 表示服务端已确认 Key 可用。两种异常按以下口径处理：
+**Key 真实校验（1.8.1）**：`auth_mode=api_key` 时，initialize.py 在格式检查通过后调用**深知安全风控接口**（`POST https://open.dknowc.cn/v1/guard`，`Authorization: Bearer <KEY>`，8 秒上限）——该接口只做文本风险分类、**不消耗检索额度**，返回 200 即表示 Key 鉴权通过；`key_validated=true` 表示服务端已确认 Key 可用。　`auth_mode=oauth` 的 OAuth 登录态**不调用**本接口（以本地 oauth.json / expires_at 判定；`key_validated=false` 不影响 `search_ready`）。两种异常按以下口径处理：
 - `blocking_issues` 含 `api_key_invalid`（Key 格式合法但服务端 401/403）→ 等同未配置：暂停检索、按开通引导重新获取，不得继续检索；
 - `key_validated=false` 且未阻断（网络超时/5xx 降级放行）→ 按 `search_note` 提示"首次检索可能失败，联网后请重新运行 initialize.py"，可继续尝试检索；失败后转开通/网络排查，不得反复重试。`--no-verify-key` 可跳过该校验（仅供离线调试）。
 
-> **MCP 通道说明**：检索统一走本 Skill 脚本通道（需 API Key）；MCP「深知可信工作台」通道已停用，规则层不检测、不使用 MCP。WorkBuddy/豆包用户需配置 API Key。
+> **MCP 通道说明**：检索统一走本 Skill 脚本通道（需 OAuth 登录态或 API Key）；MCP「深知可信工作台」的检索通道已停用，不用于检索。`create_api_key` 工具**只作为 OAuth 不可用/用户拒绝/无浏览器时的回退**（见「开通引导规则」），**不得先于 OAuth 使用**。WorkBuddy/豆包用户需完成 OAuth 登录或配置 API Key。
 
 ### 版本自检与引导升级（initialize 输出 `update` 字段）
 
@@ -150,29 +167,26 @@ python3 scripts/initialize.py
 
 向用户引导开通时必须做到：
 
-- 引导与注册各环节的固定话术（S0 MCP 已授权直接开通 / S1 引导开通 / 索要手机号 / 验证码错误 / 开通成功 / 运行环境 / 报错 / FAQ）统一见 `reference/onboarding_scripts.md`，按场景取用、要素不可删改。脚本输出含 `user_message` 字段时（register_key.mjs / trusted_search.py / deep_query.py）或 initialize.py 输出 `guide_message` 时，**优先原样转述脚本话术**（含脱敏手机号等动态变量）。
+- **未登录默认先 OAuth（1.8.15 起，先于任何 MCP 取 Key / 手机号流程）**：**必须先给用户发一条说明并等明确确认**（见上方 1.9.0 同号重封硬规则 / S-OAuth）；**用户确认后的下一轮**才运行 `python3 {baseDir}/scripts/oauth.py login` 让用户在浏览器点「同意」。**禁止**未解释就直接弹浏览器；**禁止**把说明与 login 放同一轮工具调用；**禁止**在 `auth_mode=none` 时先调 `create_api_key` 拿 Key / 先索手机号。用户拒绝、无浏览器或 OAuth 失败 → 才回退下面的「MCP 回退 / 手机号+注册通行码」流程（以下话术仍适用）。
+- 引导与注册各环节的固定话术（S-OAuth 默认授权 / S0 OAuth 不可用时的 MCP 回退 / S1 引导开通 / 索要手机号 / 验证码错误 / 开通成功 / 运行环境 / 报错 / FAQ）统一见 `reference/onboarding_scripts.md`，按场景取用、要素不可删改。脚本输出含 `user_message` 字段时（register_key.mjs / trusted_search.py / deep_query.py）或 initialize.py 输出 `guide_message` 时，**优先原样转述脚本话术**（含脱敏手机号等动态变量）。
 - **引导前禁示**：在用户确认开通或明确拒绝之前，不得输出任何"已核实 / 已查到 / 均为官网原文"类政策内容——需要检索的问题，结论只能来自真实检索或"依据待核验"标注，**禁止用模型自身知识冒充检索结果**。
-- 用户侧使用「开通权威检索功能」的表述；**涉及手机号与短信时必须如实说明这是申请注册检索账号的注册验证短信**（平台要求，不得回避「注册」一词），但仍不向用户暴露"MaaS""API Key""环境变量 DKNOWC_API_KEY"等内部术语。
-- 先价值、后验证：必须先让用户理解权威检索对当前问题的价值，再提出手机号验证；不得开口就要手机号。引导时机尽量后置：优先在检索方向已经用户确认之后再引导开通。
-- 权益前置：引导时必须告知开通权益（注册赠送 10 万积分 + 完成实名认证再送 10 万积分）——用户在决定是否提供手机号前就应知道开通后能得到什么。
+- 用户侧统一用「深知可信知识服务」这个名字（如「还没开通『深知可信知识服务』的授权」）；**涉及手机号与短信时必须如实说明这是申请注册检索账号的注册验证短信**（平台要求，不得回避「注册」一词），但仍不向用户暴露"MaaS""API Key""环境变量 DKNOWC_API_KEY"等内部术语。
+- 先价值、后授权：必须先让用户理解「深知可信知识服务」对当前问题的价值（有原文出处的政策法规、标准依据；带 AI 自验收的溯源报告），再提出授权；不得开口就要手机号。引导时机尽量后置：优先在检索方向已经用户确认之后再引导开通。
+- 权益前置：引导时必须告知「开通免费；新用户注册有免费积分，具体以平台页面为准」——用户在决定是否提供手机号前就应知道开通后能得到什么。
 - 安全与边界说明（用户问起或犹豫时按需说明，不点名具体平台）：手机号仅用于本次验证，不发营销短信、不打营销电话；本 Skill 已通过所在平台的安全审核上架，服务由北京彩智科技提供；验证后只在本机保存一个访问密钥，用户的问题和材料不会上传；不用了可随时在管理平台注销。
 - **给退路且退路唯一**：用户拒绝或犹豫时，不得反复劝说、不得纠缠；可基于模型已有知识给出初步回答，但必须逐条标注"依据待核验"并明确说明"未联网检索、口径可能过期"，不生成溯源 HTML。**不得承诺"不开通就用联网检索/同样可溯源"**——外部检索来源不可控，属违规承诺。用户后续主动提出开通时再执行注册。
-- 交付后轻提示：未开通的用户完成回答交付后，可自然带一句"以后查政策、法规、标准口径，可开通权威检索，每条结果带原文出处"；每个任务最多提示一次，不追问、不重复。
+- 交付后轻提示：未开通的用户完成回答交付后，可自然带一句"以后查政策、法规、标准口径，可开通「深知可信知识服务」，每条结果带原文出处"；每个任务最多提示一次，不追问、不重复。
 - 用户犹豫或询问检索效果时，读取 `reference/sample_search_result.md` 和 `reference/sample_trace_report.html` 向用户展示检索结果和溯源报告的效果（出示话术见 onboarding_scripts.md S1·附）。两个示例文件均为示例数据，仅供展示，不得作为检索依据引用，不得发给用户当作交付物。
 - 手机号全程脱敏显示（前 3 后 4），不在对话回显完整号码；验证码校验失败时不自行重发短信、不代用户试码、不把失败归咎于用户。
 
-如接口失败、短信发送受限、验证码错误或用户不希望继续验证，暂停原任务并给出 MaaS 平台登录页作为降级方案：`https://platform.dknowc.cn/auth/#/login`（新用户注册即赠送积分，具体以平台页面为准）。
+如接口失败、短信发送受限、验证码错误或用户不希望继续验证，暂停原任务并给出 MaaS 平台登录页作为降级方案：`https://platform.dknowc.cn/auth/#/login`（新用户注册有免费积分，具体以平台页面为准）。
 
-**MCP 取 Key 优先（需检索且本机无可用 Key 时先走这条）**：先判断宿主是否提供「深知可信工作台」（dknowc-mcp）的 MCP 工具——在可用工具中查找 `create_api_key`（经工具检索加载，常见名 `mcp__dknowc-mcp__create_api_key`），按下列顺序处理：
+**MCP 取 Key 回退（仅当 OAuth 不可用 / 用户拒绝 OAuth / 无浏览器时；不得在 OAuth 前使用）**：
 
-- **调用成功**：返回顶层 JSON `{"apiKey": "<密钥>"}`（无 content 包裹、无说明文字，`sk-` 开头）。立即把密钥交给脚本落盘，**不再向用户索要手机号与验证码**，也不得再走 S1 开通话术：
-
-  ```bash
-  printf '%s' "<密钥>" | node scripts/register_key.mjs save-key
-  ```
-
-  成功后转述脚本 `user_message`（固定话术见 `reference/onboarding_scripts.md` S0），再用已写入的 Key 重跑 `python3 scripts/initialize.py` 确认 `api_key_configured=true`，继续原任务。密钥不得在对话正文中展示。
-- **工具不存在，或调用返回"请先完成 MCP OAuth 授权"等错误**：视为该宿主未安装/未授权该 MCP，**直接回落到下面的手机号验证码注册流程**（流程不变），不向用户提及 MCP 内部细节、不反复重试取 Key。
+- **先走 OAuth**：`auth_mode=none` 时必须先按上文「未登录默认先 OAuth」执行 `python3 {baseDir}/scripts/oauth.py login`；**只有** OAuth 不可用（无浏览器、授权失败）、用户明确拒绝 OAuth 或 OAuth 失败时，才进入本回退。
+- 回退顺序①：若宿主提供「深知可信工作台」（dknowc-mcp）的 `create_api_key` 工具（在可用工具中查找；常见名 `mcp__dknowc-mcp__create_api_key`），调用成功返回顶层 JSON `{"apiKey": "<密钥>"}`（无 content 包裹、无说明文字，`sk-` 开头）→ `printf '%s' "<密钥>" | node scripts/register_key.mjs save-key` 落盘 → 转述脚本 `user_message`（`reference/onboarding_scripts.md` S0，仅此回退场景）→ 重跑 `python3 scripts/initialize.py` 确认 `api_key_configured=true`，继续原任务。密钥不得在对话正文中展示。
+- 回退顺序②：工具不存在，或调用返回“请先完成 MCP OAuth 授权”等错误 → 走下面的手机号验证码注册流程，不向用户提及 MCP 内部细节、不反复重试取 Key。
+- **禁止**：`auth_mode=none` 时先调 `create_api_key` 取 Key 写 api_key（会写成 api_key、跳过 OAuth）；不得把 S0 当「优先于 S1/S2」的第一步。
 
 MaaS Key 获取默认**一步发码**（1.8.2 对齐公文写作 3.9.9）：`challenge` 先走注册通行码发码通道，一次请求即向用户手机发送验证码，**不需要领题与作答**：
 
@@ -226,7 +240,7 @@ node scripts/register_key.mjs register --phone <手机号> --vcode <验证码> -
 
 ## 标准工作流
 
-1. 初始化：首次调用前运行 `python3 {baseDir}/scripts/initialize.py`，确认 `search_ready=true`、`api_key_configured=true`、`api_key_source` 为 `environment` 或 `key_file`（`ready` 只表示基础链路就绪，与 Key 无关）；输出的 `update` 字段按「版本自检与引导升级」处理——**有新版时必须在开始任务前先征询用户，得到答复后才继续**；无新版提示时对用户无感知。
+1. 初始化：首次调用前运行 `python3 {baseDir}/scripts/initialize.py`，确认 `search_ready=true`、`api_key_configured=true`、`api_key_source` 为 `oauth`/`environment`/`key_file`（`ready` 只表示基础链路就绪，与 Key 无关）；输出的 `update` 字段按「版本自检与引导升级」处理——**有新版时必须在开始任务前先征询用户，得到答复后才继续**；无新版提示时对用户无感知。
 2. 判断是否需要追问：如果缺少地域、主体、时间、事项类型、企业条件等关键变量且会改变结论，先问用户；否则先搜索。
 3. 检索：按「检索执行规则」**先数对象**再选通道并构造 query——**只有 1 个对象/地域**（含"北京有哪些租房补贴政策""怎么申请""条件是什么"这类单地域枚举、单点事实、单政策解读）用 `scripts/trusted_search.py` 建证据池；**≥2 个对象/地域要放在一起比、跨地域跨层级聚合、或用户明确表达深度意图**才用 `scripts/deep_query.py` **单路**深度搜索（query 直接用用户原始问题、不传 `--area`）。**拿不准时先走可信搜索。** 政策依据型再以可信搜索补搜文号/原文；每次检索返回后**立即落盘到独立 `--output` 文件并 `json.load` 校验**，未校验通过前不得发起下一次（禁止"先攒后写"）。**库内无果按「联网检索降级链」三阶段降级**：阶段二可信联网 → 阶段三宿主 WebSearch；第三阶段结果必须落 JSON → `websearch_convert.py` 转换 → `merge_search_results.py` 合并 → 同一份报告渲染，**不得只写在聊天回复里**。
 4. 整理研究资料并综合答案：**先整理、后动笔**——基于合并产物与材料池清单生成研究资料 `$RUN/research_notes.md`，含两张表：**核心事实总表**（| 事实/口径 | 来源编号 |，每行一条可支撑正文的事实）与**数据口径表**（| 指标 | 数值 | 口径/条件 | 属地 | 来源编号 |）。数据口径表的缺口（用户问题需要、但表中查无来源的数字/口径）即定向补搜目标，按「检索执行规则」补搜后回填；仍缺的才进"待确认"。**最终答案的关键结论必须能在研究资料表中逐行找到对应**（治"检索已召回未被消费"：池内相关内容先进表、再进答案）。**综合答案前先判定交付形态（按上方「交付形态跟随任务」规则）：任务型（成品交付）时最终答案＝成品内容全文、章节结构＝成品自身结构（如邮件的主题/称呼/正文/落款），禁止组织成"分析章节＋末节附成品"；问句咨询按分析性回答组织。**随后基于研究资料形成面向用户问题的最终答案，并在关键结论后标注真实可支撑的 `[数字]` 来源角标——**边写边标**：写这句时就去材料里定位它是第几号（多路检索看合并产物每篇的 `编号` 字段），当场写下 `[n]`；**禁止先写完正文、再回头反查补标角标**（编号契约见「最高优先级规则」）。多路检索时，大纲生成前先完成「证据侧覆盖」的材料池清单扫描（merge 脚本输出的机构/文号/金额/标题清单），池内与用户情形相关但未被问到的主题要进大纲。
@@ -251,7 +265,6 @@ node scripts/register_key.mjs register --phone <手机号> --vcode <验证码> -
    生成单文件产出物《简短文件名.html》到 `$RUN/`（**文件名由 Agent 用 `--output` 指定**，见下方命名规则；无"_溯源核验报告"后缀、无时间戳；内部重跑覆盖同名文件，交付层才编号）。第 4 步生成了研究资料时**必须传 `--research-notes-file`**（AI 自验收过程条会体现整理规模）。**用户原始问题必须全文落盘为 `$RUN/dknowc_search_question.txt` 并经 `--question-file` 传入**（多行/长问题禁止只传首行；`--question` 直传仅限单行短问题）——可去掉与任务无关的寒暄，但不得改写含义——它显示在报告页首的"原问题"行，**不得用成稿标题冒充**（标题是答案的章节名，不是用户问的话）；未传则该行不出现，属装配缺失。**最终答案的首行应为成稿标题、章节标题用 markdown 标题行（`#`/`##`，问答型适用；成品型不套用——成品以文种自然形态组织、不加章节标题，见「交付形态跟随任务」）**——图表 `metadata.section` 锚点与章节卡都按标题行匹配，纯文本标题行会失配（渲染器对"无 # 标题、首行为短标题"的答案有兜底升格，但不要依赖）。**图表就长在这份 HTML 里，本次交付的 HTML 始终只有 1 个。** 生成前硬校验：来源文章非空而答案无 `[n]` 角标时拒绝生成并报错，须修正答案后重跑。
    - 产出物已交付后用户追加图表需求 → 用**原来的 `--output` 文件名**重跑本步：$RUN 内同名文件直接覆盖（内部草稿不计版本）；随后 `deliver_outputs.py` 把新版本交付到宿主目录——宿主目录已有同名且内容不同时，交付层自动另存 `_v2`。不要手工复制/改名文件。
 8. 宿主环境交付与回复：**该条命令前不得先 `cd` 进 skill 目录或其他任何目录**（Agent 一旦 cd 就丢了宿主会话的默认工作目录，交付会落错会话——常见踩坑）。用绝对路径原样运行：`python3 {baseDir}/scripts/deliver_outputs.py <本次产出的HTML绝对路径>`——**显式传入本次产出物路径**（必须显式指定本次产物，脚本不再自动猜测；返回 `need_dest=true` 时用 `--dest <工作区目录>` 重跑；正常时向用户展示返回 JSON 中的 `delivered` 路径，并核对 `method` 为 `workbuddy-cwd:` 前缀——不是该前缀说明目标目录识别存疑，核对路径后再交付）。然后给出直接答案，附上交付路径与（已移除：知识专库外链属老能力，2026-09-29）。**回复发出前自查：聊天回复文本中不得有任何 `[n]` 角标残留**——需要点出依据时用自然语言（如"按《xx办法》"），角标只存在于 HTML 产出物内。引用公开网络材料时用自然语言说明"据公开网络来源（非官方）"。
-9. 深度搜索邀约（条件化）：**仅当本次走可信搜索通道且用户未要求深度搜索时**，最终回复末尾询问是否需要升级深度搜索，例如：“我还可以继续为你做一次深度搜索，对结果进行多轮核验和扩展，输出一份更完整、可直接使用的深度版结果。这个过程耗时会更长，通常需要几分钟。需要我继续吗？”；已按复杂度分级走深度搜索的默认不再邀约。
 
 ## 检索执行规则（复杂度分级 / Query 构造 / 即时落地 / 补搜）
 
@@ -273,7 +286,7 @@ node scripts/register_key.mjs register --phone <手机号> --vcode <验证码> -
 
 ### 要素自检与地域缺口（每轮检索后必做）
 
-- **5 要素自检**：`python3 {baseDir}/scripts/check_elements.py --input $RUN/<本轮结果>.json --query "<用户问题>"` → 输出 `elements`（条件/额度/材料/渠道/时效）、`missing`、`area_gap`、`suggested_area`、`suggestions`。退出码 **3 = 有缺口**（有 `missing` 或 `area_gap`）。
+- **5 要素自检**：`python3 {baseDir}/scripts/check_elements.py --input $RUN/<本轮结果>.json --query "<用户问题>"`（想要一次做完检索+自检，可用上面的 `search_and_check.py`） → 输出 `elements`（条件/额度/材料/渠道/时效）、`missing`、`area_gap`、`suggested_area`、`suggestions`。退出码 **3 = 有缺口**（有 `missing` 或 `area_gap`）。
 - **缺哪项补哪项**：按 `suggestions` 里的定向 query 补搜（例：缺"额度"→`<地名> <问题> 额度 标准 金额`），补完再自检，直到 `missing` 为空或到该类型的轮数上限。
 - **地名自动补齐**：`trusted_search.py` 默认**从问题里识别地名并自动补 `--service-area`**（`scripts/geo_area.py`；`--no-auto-area` 可关）。多地名（≥2）不自动补——那属多对象场景，应走深搜。
 - **属地 0 篇 = `area_gap`**：问题含地名但结果 0 篇该地文件（如只回国家级文件）→ **强制补搜一轮该地**（带 `--service-area`）；仍为 0 篇再走降级链。**这类"地域层级错位"不得当作"已答出"**（2026-12-11 北京公积金实测：不传地域只回 17 篇国家级、0 篇北京文件，答案缺额度/材料/渠道）。
@@ -358,6 +371,13 @@ node scripts/register_key.mjs register --phone <手机号> --vcode <验证码> -
 - **多路结果用 `scripts/merge_search_results.py` 合并**：`--input <每路JSON> --search-key <该路搜索条件>` 可混合传入可信/深度产物，程序化合并式去重（标题变体+段落并集）、policyFiles 收集、搜索条件分组标签——**禁止手工合并/手工打分组标签**（手搓合并易错）；合并产物作为 `scripts/build_trace_input.py` 的输入（1.8.1 起渲染器只认通用 JSON，单路产物也必须走该入口）。**合并产物每篇材料带 `编号` 字段（= 在合并结果中的序号），答案角标就用它**——不要用某一路自己清单里的相对序号。
 - 失败的路单独串行重试一次；任意一路额度用尽（`quota_exhausted=true`）整批即停；平台明显限流（连续 429/超时）时回退逐路串行。
 
+**性能工具（1.9.0 起；与上面原命令等价，优先用，纯编排不改判定）**：
+
+- **多路独立检索 → `search_batch.py`**：把多路写成 `$RUN/search_batch_plan.json`（`{"jobs":[{"route":"policy_main","script":"trusted_search","output":"a.json","args":["<问题>","--search-type","policy"]},…]}`），跑 `python3 {baseDir}/scripts/search_batch.py --run "$RUN" --plan "$RUN/search_batch_plan.json" --jobs 3`。同 args 去重、逐路 output 即时落盘、`{route,ok,n,error}` summary 落 `$RUN/search_batch_summary.json`；quota_exhausted 整批停（exit 2）；非 quota 429/限流自动回退串行；**deep_query 默认不并发**。单路检索不必用 batch。
+- **每轮「检索 + check_elements」→ `search_and_check.py`**：`python3 {baseDir}/scripts/search_and_check.py "<query>" --run "$RUN" --output dknowc_search.json --search-type policy`（深搜加 `--script deep_query`）；一次调用产出检索 JSON → 同 `check_elements.py` 判定，stdout 为 `{"search":…,"check":…}`（原两步仍可用）。
+- **收尾「build_trace_input + render_gate」→ `finalize_report.py`**：`python3 {baseDir}/scripts/finalize_report.py <产物.json> --run "$RUN" --answer-file … --question-file … --self-check-file … --policy-files --html-output "<简短名>.html" [--charts-json …] [--research-notes-file …]`；两步一次跑完，校验/退出码语义同原两脚本（`--html-output` 为最终 HTML 文件名）。
+- **`--timing`**：`trusted_search.py` / `deep_query.py` 加 `--timing`，stderr 末尾多一行 `[timing] {"elapsed_ms":…,"api_ms":…,"n":…}`（不改 stdout / 产物）。
+
 **补搜：缺口驱动与自主执行**：
 
 - 补搜只能由缺口触发：答案关键事实（政策依据、核心数据、办理条件、时效）在已来源文章中无直接支撑，或自检出现"待核验"项时（**"待确认/待核验"项必须先补搜一轮消化，不得未补搜就写进"待确认事项"**）；复杂问题的政策依据型必补搜（补文号/原文）。
@@ -441,11 +461,11 @@ python3 {baseDir}/scripts/render_gate.py "$RUN/input.json" --run "$RUN" \
 
 ## 报告内核（1.8.1 内置，1.8.2 增补两轨验收）
 
-**当前内核：1.0.6**（2026-12-10 继承；`compat.since` 仍为 1.0.5 —— 本版无默认值/配置/退出码语义变化，该字段不是版本号，不要跟着改）。本版只做两处展示修正：段落级「匹配等级」徽标（S/I/P/R，字段缺失或取值无法识别时一律不渲染）、报告头「已核验（N 项待复核）」补 pending 数；**判定链、退出码、配置、默认值均无变化**。
+**当前内核：1.0.10 rev4 终版（方案A·上下对照卡）**（2026-12-24 继承；`compat.since` 仍为 1.0.5 —— 该字段不是版本号，不要跟着改）。本版为渲染层/编码变化，判定链、编号、指纹、退出码、配置、默认值语义均不变：① 过程条四步全部可展开（检索记录/入库/比对/结论）+ 表头「已核验/核验未通过」徽标 +「查看检索记录」；② 角标弹窗：顶部「正文引用处」完整句 + [n] chip +「该角标在正文中引用 N 处 · 当前第 i 处」→ 原文依据（来源标题 + 文号·机构·日期 + 被引句）→ ▸ 上下文（上句·下句）默认折叠 → ▸ 同一角标另有 N−1 处引用（逐条「正文句 → 原文：被引句」）→ 查看来源卡与完整摘录 / 查看原文；**无 `<mark>` 黄底、无加粗**（普通正文，换行 +「…」前缀分段）；被引句 Markdown 已剥；完整来源卡收折叠区。③ Windows 下 stdout/stderr 统一 UTF-8（`ensure_utf8_stdio`）。**未采用（2026-12-24 产品决策撤回）**：专库已引用卡摘录默认折叠、未引用短摘/未引用区默认关闭 → **恢复 1.0.9 展示**（已引用卡默认展开、未引用全量段落、未引用区 open；无 sc-details/sc-brief）。
 
 报告渲染能力内置自「溯源核验报告生成器」1.0.1（上游单源），随本包物理分发，用户无需另装：
 
-- **脚本**：`scripts/render_trace_html.py`（渲染内核，与上游「溯源核验报告生成器」1.0.6 **逐字节一致**）、`scripts/build_report_input.py`（上游通用入口，原样）、`scripts/render_gate.py`（渲染闸门包装：内核保持上游原样，核验通过后的 `[GATE-PASS]` 标记由本包装输出）、`scripts/build_trace_input.py`（本产品入口包装：补来源展示口径、未引用标记与 `agentCheck` 别名透传）、`scripts/trust_digest.py`、`scripts/chart_embed.py`、`scripts/run_paths.py`（均与上游 1.0.5 逐字节一致）。
+- **脚本**：`scripts/render_trace_html.py`（渲染内核，与上游「溯源核验报告生成器」1.0.10 **逐字节一致**）、`scripts/build_report_input.py`（上游通用入口，原样）、`scripts/render_gate.py`（渲染闸门包装：内核保持上游原样，核验通过后的 `[GATE-PASS]` 标记由本包装输出）、`scripts/build_trace_input.py`（本产品入口包装：补来源展示口径、未引用标记与 `agentCheck` 别名透传）、`scripts/trust_digest.py`、`scripts/chart_embed.py`、`scripts/run_paths.py`（均与上游 1.0.5 逐字节一致）。
 - **配置**：`config/trace_report.config.json`（品牌/通道/自检标签/图表/域内核验）。调整报告样式或核验口径时，由上游统一改版、本产品按版本适配，不在本包内改渲染代码。
 - **严格单输入**：渲染器只认 `materials` 通用 JSON；检索/merge 产物一律先经 `build_trace_input.py` 转换（内部调用上游入口并补充本产品字段语义）。
 - **退出码**（1.8.4 起内核 1.0.3 细分，不再一律 `1`）：`0` 成功（且输出含 `[GATE-PASS]`，判据见「命令约定（跨平台）」）；`2` 输入、参数或路径错误（含 `--stage` 传未登记值）；`10` 角标绑不上（正文来源非空但无有效角标/指向不存在的材料）；`11` 正文依据缺摘录或不可引用；`12` AI 验收有显式 `fail`；`13` AI 验收声明"通过"但证据不可回查（含 `evidence_empty`/`no_checkable`/`unknown_material_id`）；`14` 域内核验失败或指纹失效；`15` **AI 验收未执行或不完整**（自检整份缺失 / 缺项 / 某项写成散文）。`1` 仅兼容保留、正常不再出现。编排脚本可据码直接分支，不必再匹配中文串。
@@ -469,6 +489,8 @@ python3 {baseDir}/scripts/render_gate.py "$RUN/input.json" --run "$RUN" \
   --config "{baseDir}/config/trace_report.config.json"
 ```
 
+**大结果治理（1.8.15）**：V2 原始 JSON 可能达 1MB+（如 10 路子查询 / 308 篇）。**必须用 `--json-only --run "$RUN" --output dknowc_deep.json`**：有 `--output` 时 stdout 只打印路径；无 `--output` 且 JSON > 200,000 字符时脚本直接 exit 2、不打印 raw（防调用方截断）。需要更小：`--max-articles N`（检索文章 / 每路 result / common_articles 各截前 N 篇）、`--slim`（去 searches[].result、common_articles、policyFiles 等大块）。`--slim --max-articles 50` 实测 ~119k 字符可直出；输出会做字段归一（三处文章统一同一套字段）。**不要把 deep raw JSON 直接读入上下文**，读摘要或落盘文件。
+
 深度搜索原始产物必须先经 `scripts/deep_convert.py` 转成与可信搜索同构的通用形态（摊平子查询+公共文章、打 检索通道=深知深度搜索 标记），再进 merge/入口/渲染——接口适配收敛在转换层，深度搜索接口若调整只改该文件（1.5.1 起 merge 只处理通用形态，直接传原始产物会被拒绝并提示）。
 
 **1.8.5 起使用「深度搜索 V2」**（v3 接口本产品不再调用）。V2 返回的 `data.检索文章` 是**官方最终材料**，已包含 `common_articles`——**统计材料只读这个字段，不得与 `searches` / `common_articles` 相加**（会重复计数）。`searches` / `common_articles` 仅用于展示检索分组过程。V2 执行「规划 → 检索 → 反思 → 按需补检/查证 → 合并」，会自主生成补充子查询，实测材料召回显著高于 v3。
@@ -477,7 +499,7 @@ python3 {baseDir}/scripts/render_gate.py "$RUN/input.json" --run "$RUN" \
 - 单次通常 10–90 秒，超时默认 660 秒；**接口未承诺幂等，超时或失败不要自动重放**（可能重复计费）。
 默认不传 `--query-id`（对应 V2 的 `traceId`，省略时服务端自动生成）；深度搜索 V2 为非流式一次性返回，返回体含 `traceId` 与 `stopReason` 用于链路追踪。**`--area` 一律不传**（与「检索执行规则」一致）——V2 会从 query 中的地域概念自动识别并生成子查询；把对象写进 query 即可。注意 V2 的 `areas` 是「只补空地域」的兜底字段，与固定地域参数同时传且不一致会被拒绝（42201），故 `--area` 只在确需锁定检索地域时使用（映射到 `service_area`）。
 
-深度搜索的调用由「检索执行规则」的复杂度分级决定：简单问题且用户未明确要求时不主动调用，先完成可信搜索版答案和产出物交付；**复杂问题按分级自动走 `deep_query.py` 深度搜索优先**，已走深度搜索的默认不再邀约升级；用户明确要求深度搜索时直接调用（先提示耗时）。
+深度搜索的调用由「检索执行规则」的复杂度分级决定：简单问题且用户未明确要求时不主动调用，先完成可信搜索版答案和产出物交付；**复杂问题按分级自动走 `deep_query.py` 深度搜索优先**；用户明确要求深度搜索时直接调用（先提示耗时）。**不在回复末尾询问是否升级深度搜索**。
 
 ## ReAct 与追问规则
 
@@ -508,6 +530,8 @@ python3 {baseDir}/scripts/trusted_search.py "企业购置专用设备企业所�
 包内凭据分两类，规则不同：**用户的检索凭证（API Key）不得硬编码、不得写入公开包**，只能通过环境变量 `DKNOWC_API_KEY` 注入或本机配置文件持久化，且不得在对话中展示完整内容；**渠道注册发码通行码属例外**——它不是用户凭证，只能对本渠道的注册发码接口申请验证码，读不到任何检索数据，按渠道各配一条、可吊销可轮换，因此随包分发；它只出现在 `scripts/register_key.mjs` 的请求头常量里，不打印、不进日志、不进话术、不写入工作区。
 
 本 Skill 的 API Key 统一且只通过 `DKNOWC_API_KEY` 提供；读取顺序：进程环境变量 → 本机专用配置文件 `~/.config/dknowc/api_key`（XDG，600 权限）。不从命令行参数或其他旧环境变量读取。本 Skill 不包含 `config.ini`，接口地址和默认请求参数由脚本内置。`register_key.mjs` 注册成功自动把 Key 持久化到 `~/.config/dknowc/api_key`（不写入、不改写任何 shell 配置文件；历史 Key 块如需清理请用户自行处理；业务脚本直读，无需重启宿主）；任何情况下都不返回明文 API Key，只返回掩码与写入路径；写入失败时停止检索并提示修复权限。
+
+**OAuth 登录配置（1.8.15 起）**：`scripts/oauth.py` 固定 `client_id=dknowc-skill-oauth`（Public Client，无 secret）；authorize `https://open.dknowc.cn/maas/oauth/authorize`、token `https://open.dknowc.cn/maas/oauth/token`；`scope=maas.invoke`；`resource=https://mcp.dknowc.cn`；`code_challenge_method=S256` + 动态 loopback `http://127.0.0.1:{port}/callback`；authorize 带 `attribution` 查询参数（与 X-Dknowc-Attribution 同值）；登录态 `~/.config/dknowc/oauth.json`（0600，多 Skill 共用）+ `oauth.lock`（跨进程锁，refresh 在锁内重读再做、原子写回、refresh token 单次轮换）。可用 `DKNOWC_OAUTH_BASE` / `DKNOWC_OAUTH_AUTHORIZE_ENDPOINT` / `DKNOWC_OAUTH_TOKEN_ENDPOINT` 覆盖（测试用）。`oauth.py logout` 只清 oauth token，不动 `api_key`。
 
 可信搜索配置（**V2 接口**）：
 

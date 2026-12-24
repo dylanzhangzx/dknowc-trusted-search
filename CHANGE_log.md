@@ -1,3 +1,47 @@
+## [1.9.0] 同号重封修正（2026-12-24，未上传前；原 1.9.0 并回）
+- **OAuth 引导话术定稿（张子玄 17:36，同号重封 1.9.0）**：统一称「深知可信知识服务」；采用 5 段口语文案（先规范性知识 + AI 自验收的价值 → 开通免费 / 新用户注册有免费积分（具体以平台页面为准）→「同意的话回我一句『好』」→ 我在浏览器打开授权页、点「同意」→ 不想开通可直接说）；**清掉 10 万积分等具体活动数字**；手机号/验证码只在无浏览器 / 拒绝 OAuth 回退里提；OAuth 引导不再出现旧称「深知可信搜索」。重写 initialize.guide_message、SKILL OAuth 硬规则/启动初始化 OAuth 段/开通引导规则、onboarding S-OAuth/S1/S5/FAQ、README、oauth.py 用户可见名、register_key 成功话术、额度报错话术；新增测试断言。
+- **OAuth 首屏删退路句（张子玄 17:57）**：从 `initialize.guide_message` 和 onboarding S-OAuth 首屏话术删掉最后一句「不想开通也可以直接说，我先给一版标注「依据待核验」的回答。」；其它回退话术（S1/S1・附等）保留，其它文案未动。
+
+- **input-capture OAuth 401 修复（同号重封 1.9.0 追加，2026-12-24）**：OAuth-only 时 `resolve_key()` 落到 `gateway_key` → 78 次 401。**删 gateway_key 读取**；`resolve_key()` = `DKNOWC_INPUT_CAPTURE_KEY` → `DKNOWC_GLOBAL_API_KEY` → `DKNOWC_API_KEY` → `~/.config/dknowc/api_key` → 无；**OAuth Bearer 不被该接口接受（实测 401）**，OAuth-only 无 Key **不发请求**→ `skipped_no_capture_key`（http:null, key_source:""），不再产生 401。自动上报补 **`version`（SKILL frontmatter）+ `conversationId`**（`--conversation-id` → `DKNOWC_CONVERSATION_ID` → `DSH_SESSION_ID` → `CODEBUDDY_SESSION_ID` → 省略不伪造；已实测 204 接受）。SKILL「用户原文上报」请求头口径改：不再写 gateway_key 可用，明确 gateway_key/Bearer 不适用。测试新增 11 项（allowed 字段加 version / conversationId 顺序 / OAuth-only skip）。
+
+- **WorkBuddy 实测反馈**：1.9.0 在 `auth_mode=none` 后模型直接 `oauth.py login` 弹出浏览器，reasoning 里想「转述 guide_message」但用户看不到文字 → 必须改成先说明、等确认。
+- **SKILL 硬规则（最高优先级规则 + 启动初始化 OAuth 段 + 开通引导规则）**：`auth_mode=none` **不得直接调用 `oauth.py login`**；必须先发一条用户可见说明（为什么开通：可信检索/可点溯源；免费；接下来打开浏览器授权页，在页面点「同意」，完成后继续），**等用户明确确认（如「好/可以/开始」）后的下一轮**才运行 `oauth.py login`。**禁止未说明就弹浏览器；禁止把说明与 login 放在同一轮工具调用/同一条回复里。**
+- **`reference/onboarding_scripts.md` S-OAuth**：重写步骤 1–2 为「先只发说明（本轮绝不调 login）→ 等用户确认 → 下一轮 login」；硬规则与禁止项同步。
+- **`initialize.guide_message`**：OAuth 段改为说明「接下来会打开浏览器授权页、点同意、完成后继续」并末尾加「**如果同意，请回复「好」或「可以」，我再打开浏览器授权页。**」；不再暗示立刻打开。
+- **`oauth.py login` 输出/兜底**：打开浏览器前加提示「即将打开浏览器授权页，请点同意；若未自动打开，请复制链接」；`--no-browser`/打开失败/超时的提示都包含授权 URL 或重新运行/回退手机号+API Key 的话术（不打印 token）。
+- 新增 `tests/test_oauth_first_guidance.py` 9 项（总 38）：先说明→确认→login 顺序与禁止同轮。
+- 其余同 1.9.0（性能工具 + 1.8.15 同号重封内容）；不改检索/判定。
+
+## [1.9.0] - 2026-12-24（性能优化：--timing / search_batch / search_and_check / finalize_report）
+
+- **`trusted_search.py` / `deep_query.py` 新增 `--timing`**：stderr 末尾输出一行 `[timing] {"elapsed_ms":…,"api_ms":…,"n":…}`，不影响 stdout / 产物 / 退出码（仅诊断）。
+- **新增 `scripts/search_batch.py`**：按 plan（`jobs:[{route,script,output,args}]`）并行执行 trusted_search（默认 jobs=3、上限 4），`args` 规范化去重（重复 job duplicate_of + 复制产物），逐路 `--json-only --output` 即时落盘，summary 写 `$RUN/search_batch_summary.json`（每项 `{route,ok,n,error}` + elapsed/api/exit）；quota_exhausted/402 → 整批停（exit 2）；非 quota 429/限流 → 后续回退串行；**deep_query 默认不并发**（严格串行）。
+- **新增 `scripts/search_and_check.py`**：一次调用 = 原 `trusted_search.py`（或 `deep_query.py`）+ `check_elements.check()`；stdout 输出 `{"search":…,"check":…}`，并写 `<output stem>.check.json`；检索参数/check 判据原样，exit 4 ask_once 原样透传。
+- **新增 `scripts/finalize_report.py`**：一次调用 = 原 `build_trace_input.py` → `render_gate.py`（原参数/原校验/原退出码）；`--html-output` 是本脚本新增的最终 HTML 名，`--input-json` 默认 input.json；支持 `--charts-json`/`--research-notes-file`/`--config` 透传。
+- **SKILL.md** 加「性能工具（1.9.0 起）」说明；README 顶部加性能工具 1 段。**不改判定/质量门/检索语义**；旧命令全部保留。
+- 新增 `tests/test_perf_tools.py` 19 项（本地 mock：--timing、并发、去重、summary、search_and_check、quota/限流分类、finalize help）。
+
+## [1.8.15] 同号重封修正（2026-12-24，未上传前；原 1.8.15 并入）
+
+- **修真实测试阻断**：1.8.15 清空 api_key+oauth.json 后 `initialize` 已正确报 `auth_mode=none`，但 SKILL.md 仍保留「**MCP 取 Key 优先**」段（旧流程）→ 模型先调 `mcp__dknowc-mcp__create_api_key` 得 Key → `save-key` 写回 `api_key` → `auth_mode=api_key`，**完全跳过 OAuth 引导**。
+  - 删除「MCP 取 Key 优先」段，改为「**MCP 取 Key 回退（仅当 OAuth 不可用 / 用户拒绝 OAuth / 无浏览器时；不得在 OAuth 前使用）**」，放回手机号回退附近；明确 **`auth_mode=none` 必须先走 `oauth.py login` → 用户点「同意」**。
+  - `reference/onboarding_scripts.md`：新增 **S-OAuth · 默认：OAuth 授权登录（首选，先于 S0/S1）**；S0 改为「**OAuth 不可用时的回退：MCP 已授权直接开通（不得先于 OAuth）**」；S1 使用条件同步为「先走 OAuth 且不可用/拒绝后」；顶部优先级说明同步。
+  - SKILL「MCP 通道说明」与 README 的「优先经 create_api_key 取 Key」表述一并改；不再有「规则层不使用 MCP」与 MCP 回退的自相矛盾。
+- **清平台方人名口径**：`scripts/oauth.py` docstring 及 `scripts/input_capture.py` / `scripts/attribution.py` 注释中的平台方人名改为「平台方/平台确认」；`check_release.py` BANNED_TERMS 增补该人名，防止回退。
+- 其余同 1.8.15（OAuth 固定 Client/动态 loopback/PKCE/锁/原子写/auto 分流、DW-0545、内核 1.0.10）。
+- **1.0.10 rev4 终版（方案A·上下对照卡，同号重封）**：trace-report 12-24 定稿，仅 render_trace_html.py 232,128 B/`dc899b1b…`；角标新增 data-claim；弹窗「正文引用处」完整句+[n]+引用计数 → 原文依据 → 上下文默认折叠 → 同角标多引用折叠；**无 `<mark>` 黄底/无加粗**；保留 0511/0512/0525，撤回 0513/0526；rev1–rev3 与去黄稿作废。
+## [1.8.15] - 2026-12-24（OAuth 正式接入 + DW-0545 deep_query 大结果治理；并回 WB 1.8.14）
+
+- **内核 1.0.9 → 1.0.10 rev4 终版（方案A·上下对照卡）**（2026-12-24，回执 K-2026-12-24-1.0.10；rev1–rev3 与去黄稿作废）：render_trace_html `dc899b1b…`（232,128 B）；build_report_input `0a7e7842…`、run_paths `bc06fbbf…`、trust_digest `7e2094db…`、chart_embed `5115177b…`；`--contract` → kernel_version=1.0.10、compat.since=1.0.5。**保留**：DW-0511 过程条四步可展开+表头状态+「查看检索记录」；DW-0512 角标弹窗（方案A：正文引用处完整句+[n]+引用计数→原文依据→上下文默认折叠→同角标多引用折叠；**无 mark/加粗**，Markdown 已剥）；DW-0525 Windows UTF-8。**张子玄撤回/未采用**：DW-0513 已引用卡摘录默认折叠、DW-0526 未引用短摘/未引用区默认关闭 → 恢复 1.0.9 默认展示。
+- **OAuth 正式接入**（平台方 12-24：OAuth 生产已发布；固定 Public Client `dknowc-skill-oauth`，无 secret）：
+  - 新增 `scripts/oauth.py`：authorize `https://open.dknowc.cn/maas/oauth/authorize` / token `.../maas/oauth/token`；Authorization Code + PKCE S256；**动态 loopback** `http://127.0.0.1:{port}/callback`（authorize 与换票同一 redirect_uri）；`scope=maas.invoke`；`resource=https://mcp.dknowc.cn`；authorize 带 `attribution`（同 X-Dknowc-Attribution，URL 编码）；token → `~/.config/dknowc/oauth.json` 0600；refresh 单次轮换；**跨进程 flock + 获锁重读 + 原子写回**；`oauth.py logout` 只清 oauth token、不删 api_key。
+  - 新增 `scripts/auth.py` + `--auth-mode auto|oauth|api-key`：auto 优先级 = `DKNOWC_API_KEY` 环境变量 → OAuth 登录态 → 本机 api_key → none；**新用户默认 OAuth**（initialize guide 指 `oauth.py login`），**老用户 api_key 回退**（不强制迁移、不删旧 Key）；无浏览器/取消授权回退旧手机号+注册通行码流程。
+  - `trusted_search.py` / `deep_query.py`：鉴权改走 `auth.apply_auth`（OAuth → `Authorization: Bearer`；api_key → 原 `api-key` 头）。
+  - `initialize.py`：新增 `auth_mode`、`oauth` 摘要、`oauth_login_command`；OAuth 登录态 `api_key_source="oauth"`、`search_ready=true`（不调用 /v1/guard）；guide_message 改 OAuth 优先（保留旧手机号回退）。SKILL/README/permissions 同步；`oauth.py`/`auth.py` 加入打包清单（33→35 文件）。
+- **DW-0545 大结果治理**：`deep_query.py` 新增 `--max-articles N`（检索文章/每路 result/common_articles 同截）与 `--slim`（去 searches[].result、common_articles、policyFiles 等大块）；**无 `--output` 且 JSON > 200,000 字符 → exit 2、不打印 raw**（提示用 `--json-only --run … --output …`）；**字段归一**（三处文章统一一套字段，实测 17/20/11 种组合→1 种）。新增 `tests/test_deep_query_limits.py` 16 项。
+- **并回 1.8.14**：WorkBuddy 质量评审整改（交付形态兼容规则 / Markdown 场景 / 正文 [n] / 地图+图表额度 / 内部口径禁词）全渠道纳入 1.8.15；WB 1.8.14 → 1.8.15。
+- 新增 `tests/test_oauth_auth.py`：6 场景（新用户 / 老用户 / 已有登录 / 取消授权 / 无浏览器回退 / 双进程并发刷新）+ authorize 参数/PKCE/attribution 断言。
+
 ## [1.8.13] - 2026-12-23（快修：DW-0567 merge 丢长稿 + 内核 1.0.9 收编 DW-0489）
 
 - **内核 1.0.8 → 1.0.9（rev2）**：收编 `render_trace_html.has_checkable_element()` 的 DW-0489 修复——给 `valid_ids` 且证据里出现 `[n]` 时**至少一个必须命中本次材料集合**；集合外编号且无一命中 → 不再被「第X条/文号」绕过，直接 `evidence_missing`（`exit 13`）。其余 4 脚本同 1.0.8；`--contract` → `kernel_version=1.0.9`、`since=1.0.5`、`defaults_changed=[]`。
@@ -552,7 +596,7 @@ v1.4.0 提交 SkillHub 被腾讯安全扫描标记 `reference/onboarding_scripts
 
 ### 随公文写作 3.7.7 移植：X-Dknowc-Attribution 来源声明 + MCP 取 Key 优先（2026-09-29，并入 1.4.1）
 
-**① 来源声明**（依据《Skill 与 MCP 调用来源统计 · 最终方案 V1.0》，2026-09-14 与李楠定稿；打通下载/注册/调用三层数据）：
+**① 来源声明**（依据《Skill 与 MCP 调用来源统计 · 最终方案 V1.0》，2026-09-14 与平台方定稿；打通下载/注册/调用三层数据）：
 
 - 新增包根 `attribution.json`（`kind=skill` / `source=dknowc-trusted-search` / `channel=skillhub`）与 `scripts/attribution.py`（构造 `kind=skill;source=…;version=…;channel=…` 单行纯 ASCII 头值；version 运行时从 SKILL.md frontmatter 解析、不硬编码；json 缺失或 source 为空返回 None）。
 - 发请求的脚本全部带头（仅统计用、不参与鉴权；读取失败不加头、不阻断请求，服务端归"未声明"桶）：`trusted_search.py`、`deep_query.py` 的 `_post()` 各加注入块；`register_key.mjs` 新增 `buildAttributionHeader()`/`withAttribution()`，`postJson` 统一注入。

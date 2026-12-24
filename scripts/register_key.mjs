@@ -1020,14 +1020,14 @@ async function main() {
           : writeApiKeyToConfigFile(apiKeyToSave))
       : { written: false, path: apiKeyFilePath(), error: null };
     // user_message：给用户的固定话术，Agent 必须原样转述，不得改写后发挥。
-    // 权益告知（注册赠送 10 万积分 + 实名认证再送 10 万积分）已前移到开通引导
+    // 权益告知（开通免费；新用户注册有免费积分，具体以平台页面为准）已前移到开通引导
     // （initialize.guide_message / onboarding_scripts S1），此处只做轻确认，避免成功节点信息过重导致转述截断。
     let userMessage;
     if (ok && apiKeyToSave) {
       if (cfgWrite.written) {
         userMessage = Boolean(data.existed)
-          ? `这个手机号之前开通过，已直接找回原来的密钥和积分，不用重新注册。我马上开始检索。`
-          : `开通成功，访问密钥已写入本机，注册赠送的 10 万积分已到账。我马上开始检索。`;
+          ? `这个手机号之前开通过，已直接找回原来的密钥，不用重新注册。我马上开始检索。`
+          : `开通成功，访问密钥已写入本机；新用户注册有免费积分，具体以平台页面为准。我马上开始检索。`;
       } else {
         userMessage = `开通成功，但访问密钥未能写入本机安全文件（${cfgWrite.error || "未知原因"}）。请检查 ${cfgWrite.path} 的目录权限后重试；密钥安全落盘前不会继续检索。`;
       }

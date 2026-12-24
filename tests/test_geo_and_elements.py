@@ -12,6 +12,10 @@ sys.path.insert(0, str(SKILL / "scripts"))
 
 FAILS = []
 
+# 2026-12-24 hermetic: --dry-run 也会先走 auth.resolve_auth；无本机凭证时用临时占位 env（不发网络）
+if not os.environ.get("DKNOWC_API_KEY"):
+    os.environ["DKNOWC_API_KEY"] = "sk-" + "testdummy" * 3
+
 
 def check(name, cond, detail=""):
     print(f"  {'PASS' if cond else 'FAIL'} {name} {detail if not cond else ''}")
