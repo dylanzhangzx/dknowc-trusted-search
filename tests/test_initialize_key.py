@@ -70,7 +70,7 @@ def main():
     status, blocking = run_with((False, "Key 校验失败（鉴权 401）", 401))
     check("401 判 Key 无效", status["search_ready"] is False)
     check("401 追加 api_key_invalid", "api_key_invalid" in blocking)
-    check("401 提示重新获取", "重新获取" in str(status.get("search_note")))
+    check("401 提示重新完成 OAuth 授权", "重新完成 OAuth 授权" in str(status.get("search_note")))
 
     # 4. 网络失败/5xx → 降级放行
     status, blocking = run_with((False, "Key 校验请求未完成：timed out", None))

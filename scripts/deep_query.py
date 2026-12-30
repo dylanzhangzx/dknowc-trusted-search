@@ -61,10 +61,10 @@ def user_message_for_error(status_code=None, quota_exhausted=False):
     if quota_exhausted:
         return f"检索调不动，很可能是积分用完了：到 {MAAS_PLATFORM_URL} 看一下积分。新用户注册有免费积分，具体以平台页面为准。"
     if status_code == 401:
-        return "访问密钥校验没通过（密钥可能已失效），我重新获取一下密钥；还不行的话需要重新验证手机号。"
+        return "访问密钥校验没通过（密钥可能已失效），我重新读取一下本地密钥；还不行的话请在浏览器重新完成 OAuth 授权：python3 scripts/oauth.py login。"
     if status_code == 403:
         return (f"当前密钥没有检索权限（可能类型不符或已变更）。到 {MAAS_PLATFORM_URL} 查看密钥权限，"
-                "或重新验证手机号获取新密钥。")
+                "或重新完成 OAuth 授权：python3 scripts/oauth.py login。")
     if status_code == 500:
         return "检索服务暂时异常，我稍后再试；持续异常的话先基于已有检索结果整理回答，关键依据标注'依据待核验'。"
     if status_code == 504:

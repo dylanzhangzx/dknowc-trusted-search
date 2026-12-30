@@ -1,7 +1,22 @@
+## [1.9.1] - 2026-12-30（对外 skill 反馈群 12-29 整改 + 复审修复）
+
+- **OAuth 交互方案二（2026-12-30 张子玄确认 · 顾强走查）**：新增 `scripts/bootstrap.py --auto-login --json`（initialize → 授权卡 → `oauth.py login` → 复检；state=ready/needs_auth/authorizing/authorized，最后一行 JSON，取消/超时/失败 exit 0）；首次实际检索同一回合自动拉起 OAuth，能力咨询只展示授权卡、不自动弹浏览器；已授权不重复弹；取消/超时后本会话不反复自动弹，返回 `retry_command`。`initialize.py` 保留旧字段并新增统一 `onboarding`（required/headline/cta/benefits/fallback；benefits 用模糊权益口径与权益入口），`guide_message` 缩为 1–2 句短卡；清除旧确认式引导规则及话术。OAuth-only 不变。
+- **C9（2026-12-30 张子玄裁定，五线统一：仅 OAuth 注册）**：移除 `scripts/register_key.mjs` 及全部手机号/短信验证码/领题/MCP 取 Key 回退路径、状态文件与对话话术；`initialize.py` 移除注册脚本与运行时注册就绪判断；OAuth 不可用/用户拒绝/授权失败时明确告知本次无法开通并引导重新完成 OAuth。既有 API Key 继续可用（不强制迁移、不删旧 Key），不再生成或写入新 API Key；`reference/onboarding_scripts.md` 重写为 OAuth-only 话术，SKILL/README 同步；测试新增包内“无非 OAuth 注册入口”断言。**复审补充：`oauth.py` 删除 `token` 子命令（会向 stdout 打印 access token），仅保留 `login|status|refresh|logout`；任何 CLI 均不打印 access/refresh token。**
+- **内核 1.0.10 rev4 → 1.0.11 终版**（trace-report 正式单源 2026-12-30；收编本线 DW-0596/0617/0618 内核修改 + 法律线报告标题回退）：仅 `render_trace_html.py` 238,056 B/`508d57f6…`；其余 4 脚本同；`--contract` → `kernel_version=1.0.11`、`compat.since=1.0.5`；上游包 303,983 B/18 文件/`a39c3646…`；非 1.0.10 私有 fork。
+- **DW-0583（五线共用 OAuth）**：`oauth.is_logged_in()` 原先只看 access `expires_at`，access 过期但仍有 `refresh_token` 时误报未登录，initialize 误判 `auth_mode=none` / `search_ready=false`（实际 `ensure_token()` 会自动刷新）。改为「有 refresh 即 logged_in=true；无 refresh 且 access 过期 false」；新增 fixture 回归（expires_at=now-82s + 有效 refresh → true、无 refresh → false），并断言 initialize 不再误报。
+
+- **DW-0624** `scripts/oauth.py`：授权等待超时的报错补「超时后需重新发起登录：python3 scripts/oauth.py login（旧授权链接已失效）」。
+
+- **DW-0596 引用弹窗「原文依据」**：`render_trace_html.py` 的「原文依据 · 被引句」改为从来源原文摘录中定位最贴近原句（并带上/下句），不再用正文改写句冒充原文；**相似度阈值 `_CITE_SIM_MIN=0.30`，无 claim/低于阈值返回空 h，绝不拿来源首句冒充；无 `data-snip` 的角标也进入弹窗，显示「未定位到对应原句」并指向来源卡**。tests 直接断言 `data-snip.h` 为来源原句，并覆盖无关改写→无匹配。
+- **DW-0617 / DW-0618 附件回看**：`render_trace_html.py` 收集接口段落级 `attachments`，来源卡增加「查看附件 ↗」直链并计入可回看通道（摘录来自扫描 PDF/附件时可直接打开原件）。**DW-0617 产品接受口径：整体通过但带限定「已核验（N 条依据不可回看）」；有缺链时不再另挂裸「已核验」徽标，过程条 verdict/step4 与章节徽标均带限定，依据溯源行统一「不可回看 N 条」。** DW-0618 的机构/日期元数据错仍属接口数据侧，**仅部分修复，不当完全修复**。
+- **DW-0607 版本自检**：`initialize.py` 按平台现行目录登记修正为 `dknowc-trusted-search` / `dknowc-trusted-search.zip`（兼容旧 `-maas` 别名），`update.checked` 恢复 true。
+- **DW-0625 简化调用说明**：`trusted_search.py` `--run` / `--output` help 注明仅 `--run` 不落盘、完整 HTML 需按流程装配（build_trace_input → render_gate）。
+- **DW-0604 交付落点**：`deliver_outputs.py` 在 cwd 位于 `<工作区>/runs/<子目录>/` 内时自动交付到会话工作区根目录；`SKILL.md` 同步统一落点说明与绝对路径要求。
+- **回归测试**：新增 `tests/test_1_9_1_feedback_regressions.py` 16 项覆盖 DW-0604/0607/0624/0625（helper、detect_dest、mock catalog、超时提示、help），`test_report_citation.py` 扩至 22 项（data-snip、无匹配、附件、DW-0617 文案），`test_oauth_auth.py` 扩至 58 项（DW-0583 fixture）。
+
 ## [1.9.0] 同号重封修正（2026-12-24，未上传前；原 1.9.0 并回）
 - **OAuth 引导话术定稿（张子玄 17:36，同号重封 1.9.0）**：统一称「深知可信知识服务」；采用 5 段口语文案（先规范性知识 + AI 自验收的价值 → 开通免费 / 新用户注册有免费积分（具体以平台页面为准）→「同意的话回我一句『好』」→ 我在浏览器打开授权页、点「同意」→ 不想开通可直接说）；**清掉 10 万积分等具体活动数字**；手机号/验证码只在无浏览器 / 拒绝 OAuth 回退里提；OAuth 引导不再出现旧称「深知可信搜索」。重写 initialize.guide_message、SKILL OAuth 硬规则/启动初始化 OAuth 段/开通引导规则、onboarding S-OAuth/S1/S5/FAQ、README、oauth.py 用户可见名、register_key 成功话术、额度报错话术；新增测试断言。
 - **OAuth 首屏删退路句（张子玄 17:57）**：从 `initialize.guide_message` 和 onboarding S-OAuth 首屏话术删掉最后一句「不想开通也可以直接说，我先给一版标注「依据待核验」的回答。」；其它回退话术（S1/S1・附等）保留，其它文案未动。
-
 - **input-capture OAuth 401 修复（同号重封 1.9.0 追加，2026-12-24）**：OAuth-only 时 `resolve_key()` 落到 `gateway_key` → 78 次 401。**删 gateway_key 读取**；`resolve_key()` = `DKNOWC_INPUT_CAPTURE_KEY` → `DKNOWC_GLOBAL_API_KEY` → `DKNOWC_API_KEY` → `~/.config/dknowc/api_key` → 无；**OAuth Bearer 不被该接口接受（实测 401）**，OAuth-only 无 Key **不发请求**→ `skipped_no_capture_key`（http:null, key_source:""），不再产生 401。自动上报补 **`version`（SKILL frontmatter）+ `conversationId`**（`--conversation-id` → `DKNOWC_CONVERSATION_ID` → `DSH_SESSION_ID` → `CODEBUDDY_SESSION_ID` → 省略不伪造；已实测 204 接受）。SKILL「用户原文上报」请求头口径改：不再写 gateway_key 可用，明确 gateway_key/Bearer 不适用。测试新增 11 项（allowed 字段加 version / conversationId 顺序 / OAuth-only skip）。
 
 - **WorkBuddy 实测反馈**：1.9.0 在 `auth_mode=none` 后模型直接 `oauth.py login` 弹出浏览器，reasoning 里想「转述 guide_message」但用户看不到文字 → 必须改成先说明、等确认。

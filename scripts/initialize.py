@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""深知可信搜索 SkillHub / WorkBuddy public 版初始化检查。
+"""深知可信搜索（MaaS 母版）初始化检查。
 
 API Key 读取：优先进程环境变量 DKNOWC_API_KEY，缺失时从本机专用配置文件
 ~/.config/dknowc/api_key 读取（不读取、不改写任何 shell 配置文件）
 （宿主进程早于 key 写入启动、或宿主安全更新后不再加载 shell 导出变量时不误报缺失）。
-注册脚本 register_key.mjs 注册成功后自动把 Key 写入专用配置文件（不写入、不改写任何 shell 配置文件），
-本检查直读该文件，无需重启宿主。不读取、不写入本地 config.ini 中的 Key。
+OAuth 是本 Skill 唯一的新用户注册方式；既有 API Key 继续可用（不强制迁移、不删旧 Key）。
+本检查直读专用配置文件（不写入、不改写任何 shell 配置文件），无需重启宿主。
+不读取、不写入本地 config.ini 中的 Key。
 
 版本自检（引导式升级）：匿名查询 MaaS 技能目录公开接口，与本技能 SKILL.md 版本比较，
 仅远端版本更高时提示（不提示降级）。结果带 24h 本地缓存、3s 超时静默失败，
@@ -15,7 +16,6 @@ API Key 读取：优先进程环境变量 DKNOWC_API_KEY，缺失时从本机专
 import json
 import os
 import re
-import shutil
 import socket
 import sys
 import time
@@ -27,6 +27,26 @@ from pathlib import Path
 API_KEY_ENV = "DKNOWC_API_KEY"
 MAAS_PLATFORM_URL = "https://platform.dknowc.cn/auth/#/login"
 PLACEHOLDER_KEYS = {"", "your_api_key_here", "你的深知可信搜索 API Key", "你的深知搜索 API Key"}
+
+ONBOARDING_HEADLINE = "还差一步：授权「深知可信知识服务」后即可开始"
+ONBOARDING_CTA = {"label": "立即授权", "action": "oauth_login"}
+ONBOARDING_BENEFITS = {
+    "summary": "开通免费；新用户注册有免费积分，具体以平台页面为准",
+    "url": MAAS_PLATFORM_URL,
+}
+ONBOARDING_FALLBACK = "浏览器没有打开？可复制授权链接到浏览器打开，或稍后重试。"
+SHORT_GUIDE_MESSAGE = f"{ONBOARDING_HEADLINE}。{ONBOARDING_BENEFITS['summary']}。"
+
+
+def build_onboarding(required: bool) -> dict:
+    """统一 OAuth onboarding schema（五线共用）；required=false 时字段保留但卡片不展示。"""
+    return {
+        "required": bool(required),
+        "headline": ONBOARDING_HEADLINE,
+        "cta": ONBOARDING_CTA,
+        "benefits": dict(ONBOARDING_BENEFITS),
+        "fallback": ONBOARDING_FALLBACK,
+    }
 
 # Key 轻量真实校验（1.8.1）：format 通过后调用深知安全风控接口（agent-security）。
 # 该接口只做文本风险分类、不消耗检索额度，响应为毫秒级；8 秒是上限不是常态。
@@ -40,14 +60,17 @@ KEY_PROBE_TIMEOUT = 8
 # download_url 必须落在官方 OSS 白名单前缀内，download_name 必须等于本技能 slug 包名。
 # DKNOWC_UPDATE_CHECK=0 可整体停用自检（用户侧 opt-out）。
 UPDATE_CATALOG_URL = "https://platform.dknowc.cn/open-api/maas/skills/v1/catalog"
-UPDATE_TARGET_SLUG = "dknowc-trusted-search-maas"
+UPDATE_TARGET_SLUG = "dknowc-trusted-search"
+# 目录历史/兼容别名：旧登记用过 -maas 后缀，命中任一个都视为本技能条目。
+UPDATE_TARGET_SLUG_ALIASES = ("dknowc-trusted-search-maas",)
 # 升级目标（官方 maas 包）的 SKILL.md name——与 slug/downloadName 一样是已知常量。
 # 验包按此常量校验（防投毒＝确认下载的是官方包），不用本地 name：各渠道本地 name
 # 可能存在既定特化（如 github 为 ASCII 目录名形态），拿本地身份校验官方包会把
 # 特化渠道的升级全部判失败。
 UPDATE_TARGET_NAME = "深知可信搜索（法律、政策、标准）"
 UPDATE_DOWNLOAD_PREFIX = "https://down.dknowc.cn/upload/maas/skills/"
-UPDATE_DOWNLOAD_NAME = "dknowc-trusted-search-maas.zip"
+UPDATE_DOWNLOAD_NAME = "dknowc-trusted-search.zip"
+UPDATE_DOWNLOAD_NAME_ALIASES = ("dknowc-trusted-search-maas.zip",)
 UPDATE_INSTALL_DOC = "https://platform.dknowc.cn/agent-docs/skills/install.md"
 UPDATE_CACHE_TTL_SECONDS = 24 * 3600
 UPDATE_TIMEOUT_SECONDS = 3
@@ -140,7 +163,7 @@ def apply_key_validation(status: dict, search_blocking_issues: list) -> tuple:
     if not validated:
         if status_code in (401, 403):
             status["search_ready"] = False
-            status["search_note"] = "当前 Key 未通过校验，已停止检索；请按开通引导重新获取。"
+            status["search_note"] = "当前 Key 未通过校验，已停止检索；请按开通引导重新完成 OAuth 授权。"
             search_blocking_issues.append("api_key_invalid")
         else:
             status["search_note"] = (
@@ -172,7 +195,7 @@ def check_api_key_config():
         "key_validated": False,
         "key_validation_error": None,
         "key_validation_ms": None,
-        "key_validation_note": "默认调用安全风控接口做一次轻量真实校验（8 秒上限，不消耗检索额度）；--no-verify-key 可跳过。Key 失效时按开通引导重新获取。",
+        "key_validation_note": "默认调用安全风控接口做一次轻量真实校验（8 秒上限，不消耗检索额度）；--no-verify-key 可跳过。Key 失效时按开通引导重新完成 OAuth 授权。",
     }
     oauth_info = _oauth_state_summary()
     oauth_ok = bool(oauth_info and oauth_info.get("logged_in"))
@@ -227,7 +250,7 @@ def check_api_key_config():
         "api_key_env": API_KEY_ENV,
         "api_key_source": None,
         "api_key_hint": "未检测到可用凭证。请先在浏览器完成 OAuth 授权（python3 scripts/oauth.py login）；"
-                        "如无法使用浏览器，可沿用手机号+注册通行码获取 API Key。",
+                        "本 Skill 仅支持 OAuth 注册，未完成授权前无法开通。",
         "search_ready": False,
         "search_note": "当前没有可用凭证，暂时不能查询政策法规、办事流程、标准依据和可信溯源内容。",
         "auth_mode": "none",
@@ -337,7 +360,7 @@ def _catalog_entry_is_safe(latest, download_url, download_name) -> bool:
         return False
     if not str(download_url or "").startswith(UPDATE_DOWNLOAD_PREFIX):
         return False
-    if str(download_name or "") != UPDATE_DOWNLOAD_NAME:
+    if str(download_name or "") not in (UPDATE_DOWNLOAD_NAME, *UPDATE_DOWNLOAD_NAME_ALIASES):
         return False
     return True
 
@@ -349,7 +372,8 @@ def _fetch_catalog_entry():
         with urllib.request.urlopen(req, timeout=UPDATE_TIMEOUT_SECONDS) as resp:
             payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
         for entry in (payload or {}).get("data") or []:
-            if entry.get("slug") == UPDATE_TARGET_SLUG or entry.get("canonicalSlug") == UPDATE_TARGET_SLUG:
+            slugs = (UPDATE_TARGET_SLUG, *UPDATE_TARGET_SLUG_ALIASES)
+            if entry.get("slug") in slugs or entry.get("canonicalSlug") in slugs:
                 return entry
     except Exception:
         pass
@@ -459,40 +483,19 @@ def main():
         # 1.8.1：format 通过后做一次轻量真实校验（401/403 阻断检索；网络/5xx 降级放行）
         status, search_blocking_issues = apply_key_validation(status, search_blocking_issues)
 
-    # node 运行时只影响注册链路（register_key.mjs），检索本身用 python3 即可，不作为阻断项。
-    node_available = shutil.which("node") is not None
-    # G-2：注册就绪键（契约定名 registration_ready）＝ node 可用 ∧ 包内注册脚本存在；
-    # 只作环境提示，不进 blocking_issues、不影响 ready。
-    register_script_present = (_package_root() / "scripts" / "register_key.mjs").is_file()
-    registration_ready = bool(node_available and register_script_present)
-
     output = {
         **status,
         "python_executable": sys.executable,
-        "node_available": node_available,
         "blocking_issues": blocking_issues,
         "ready": not blocking_issues,
         # 契约 v2 §1.2：检索链路的阻断项单独一组，不再混入 blocking_issues
         "search_blocking_issues": search_blocking_issues,
-        "registration_ready": registration_ready,
-        "register_script_present": register_script_present,
         # 契约 v2 §2.2：gate_pass 语义＝「脚本已成功执行」（恒 true），就绪看 ready / search_ready
         "gate_pass": True,
-        # guide_message：需要检索但 Key 未配置时给用户的引导话术（S1 三段式：价值 / 开通方式 / 退路+样例钩子）。
-        # Agent 在检索方向确认后向用户转述本话术（可结合任务补充上下文），要素不得删改。
-        "guide_message": None if status["api_key_configured"] and "api_key_invalid" not in blocking_issues else (
-            "还没开通「深知可信知识服务」的授权。\n\n"
-            "你问的涉及政策口径和具体金额，普通搜索给不了可靠依据。开通后能查到有原文出处的政策法规、标准依据，每条都能点开原文；还会生成带 AI 自验收的溯源报告，逐句核对引用与原文，结论有据可查。\n\n"
-            "开通免费；新用户注册有免费积分（具体以平台页面为准）。\n\n"
-            "同意的话回我一句「好」，我在浏览器打开授权页，你点「同意」就行——不用在对话里发手机号或验证码；页面尚未登录会提示登录，已有账号直接登录。授权完成后我接着查。"
-        ),
+        # 旧字段保留：guide_message 缩为 1–2 句短卡；完整结构化卡见 onboarding。
+        "guide_message": None,
+        "onboarding": build_onboarding(False),
         "oauth_login_command": "python3 scripts/oauth.py login",
-        # env_message：注册所需运行环境缺失时给用户的统一话术——不暴露组件名（node 对用户无意义）；
-        # 就绪时不输出任何环境话题。完整场景话术见 reference/onboarding_scripts.md S6。
-        "env_message": (
-            "检测到本机开通检索还差一个小程序环境（约 1 分钟，只装一次），我现在装好可以吗？"
-            if not node_available else None
-        ),
         # update：版本自检结果。update_available=true 时 Agent 在本次任务交付后转述 message 征询
         # （每会话最多一次；用户拒绝则运行 update_skill.py --decline 静默记录）；checked=false
         # （网络不可达/停用/渠道除外/reason=declined）时不得向用户提及版本话题，直接继续原任务。
@@ -501,6 +504,8 @@ def main():
     }
     # 契约 v2 §1.5：search_ready = api_key_configured ∧ 无检索阻断项
     output["search_ready"] = bool(status.get("api_key_configured")) and not search_blocking_issues
+    output["onboarding"] = build_onboarding(not output["search_ready"])
+    output["guide_message"] = SHORT_GUIDE_MESSAGE if output["onboarding"]["required"] else None
     print(json.dumps(output, ensure_ascii=False, indent=2))
 
     # 跨平台闸门标记（1.8.3；契约 v2 §2.2 D-1a「成功即打」）：脚本正常执行完（exit 0）就打标，

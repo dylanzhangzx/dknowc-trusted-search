@@ -1,14 +1,14 @@
-# 深知可信搜索（法律、政策、标准）（SkillHub Public 版）
+# 深知可信搜索（法律、政策、标准）
 
-> 当前版本：**1.9.0**（内核 1.0.10，2026-12-24）。
+> 当前版本：**1.9.1**（内核 1.0.11，2026-12-30）。
 >
 > 对外沟通 / OAuth 引导统一称 **深知可信知识服务**（技术标识仍为 `dknowc-trusted-search`）。
 
-这是深知可信搜索（法律、政策、标准）的 SkillHub Public 分发版本。 1.8.15 起支持 **OAuth 授权登录**（新用户默认：`scripts/oauth.py login`，浏览器点「同意」）；既有 API Key 仍可用且不会被删除（`active=auto` 时回退）。功能逻辑与 full 版对齐，不再调用统一咨询接口；检索统一走本 Skill 脚本通道（1.3.5 起彻底回退 MCP 通道，MCP 大结果落盘方案效果有问题，待技术侧改造后恢复）。本版本不内置 API Key；优先从环境变量 `DKNOWC_API_KEY` 读取，宿主进程读不到 shell 环境变量时自动从本机专用配置文件 `~/.config/dknowc/api_key` 读取（不读写任何 shell 配置文件，避免 WorkBuddy 等宿主误报缺 Key）；未配置时 Agent 可先通过 MaaS 手机号验证码流程获取 Key（注册成功自动写入专用配置文件）。
+这是深知可信搜索（法律、政策、标准）的深知MaaS分发版本。 1.8.15 起支持 **OAuth 授权登录**（新用户默认：`scripts/oauth.py login`，浏览器点「同意」）；**2026-12-30 起仅支持 OAuth 注册，不再提供任何其他注册/开通入口**；既有 API Key 仍可用且不会被删除（`active=auto` 时回退）。功能逻辑与 full 版对齐，不再调用统一咨询接口；检索统一走本 Skill 脚本通道（1.3.5 起彻底回退 MCP 通道，MCP 大结果落盘方案效果有问题，待技术侧改造后恢复）。本版本不内置 API Key；优先从环境变量 `DKNOWC_API_KEY` 读取，宿主进程读不到 shell 环境变量时自动从本机专用配置文件 `~/.config/dknowc/api_key` 读取（不读写任何 shell 配置文件，避免 WorkBuddy 等宿主误报缺 Key）；未配置时 Agent 引导用户完成 OAuth 授权（仅 OAuth 注册，不通过其他注册入口获取或写入新 Key）。
 
 **1.9.0 性能优化（仅新增编排工具，不改任何判定/校验/检索语义）**：`scripts/search_batch.py`（多路并行 jobs=3、args 去重、quota 整批停、deep 默认串行）、`scripts/search_and_check.py`（检索 + check_elements 一次完成）、`scripts/finalize_report.py`（build_trace_input → render_gate 一次完成）、`trusted_search.py`/`deep_query.py` 新增 `--timing`（stderr 末尾一行 JSON 摘要）。
 
-**1.9.0 同号重封修正（OAuth 引导体验）**：`auth_mode=none` 时**先给用户发说明**（为什么开通/免费/接下来打开浏览器→点「同意」→完成后继续）并**等用户明确确认**（如「好/可以」），**确认后的下一轮**才运行 `oauth.py login`；禁止未说明就弹浏览器、禁止说明与 login 同一轮。
+**OAuth 交互方案二（2026-12-30，产品确认）**：首次实际检索且未授权时，先展示短授权卡，并在**同一回合**通过 `scripts/bootstrap.py --auto-login --json` 自动拉起 OAuth、完成复检；能力咨询只展示授权卡，不自动弹浏览器；已授权不重复弹；取消/超时/失败不阻断。确认式引导旧规则已停用。
 
 ## 能力范围
 
@@ -28,31 +28,31 @@
 python3 scripts/initialize.py
 ```
 
-只有返回 `ready=true`、`api_key_configured=true`、`api_key_source` 为 `oauth` / `environment` / `key_file（keyfile）` 后才继续处理原任务。`auth_mode` 为 `oauth`/`api_key`/`none`。初始化未通过时，只允许引导用户完成 OAuth 授权或 MaaS Key 获取，不得先输出答案、草稿、大纲、材料清单或分析结论。
+只有返回 `ready=true`、`api_key_configured=true`、`api_key_source` 为 `oauth` / `environment` / `key_file（keyfile）` 后才继续处理原任务。`auth_mode` 为 `oauth`/`api_key`/`none`。初始化未通过时，只允许引导用户完成 OAuth 授权，不得先输出答案、草稿、大纲、材料清单或分析结论。
 
-**OAuth 登录（1.8.15 起，新用户默认）**：`python3 scripts/oauth.py login` 会在本机起动态 loopback（`http://127.0.0.1:{port}/callback`）并打开浏览器授权页（固定 Public Client `dknowc-skill-oauth`、PKCE S256、scope `maas.invoke`、authorize 带 attribution）；用户点「同意」后 token 落 `~/.config/dknowc/oauth.json`（0600，多 Skill 共用）。已有 API Key 的老用户仍走旧 Key（不强制迁移、不删 Key）；`oauth.py logout` 只清 oauth token。`--auth-mode auto|oauth|api-key` 控制优先级。
+**OAuth 登录（1.8.15 起，新用户默认）**：`python3 scripts/bootstrap.py --auto-login --json` 是首次实际检索的授权编排（initialize → 短授权卡 → `oauth.py login` → 复检；state=ready/needs_auth/authorizing/authorized，最后一行 JSON；取消/超时/失败 exit0）。`oauth.py login` 会起动态 loopback 并打开浏览器授权页，用户点「同意」后 token 落 `~/.config/dknowc/oauth.json`（0600，多 Skill 共用）。能力咨询只运行 `bootstrap.py --json`（不传 `--auto-login`），仅展示授权卡、不弹浏览器。已有 API Key 的老用户仍走旧 Key（不强制迁移、不删 Key）；`oauth.py logout` 只清 oauth token。`--auth-mode auto|oauth|api-key` 控制优先级。
 
 ## 版本自检与引导升级
 
 initialize.py 每次运行会匿名查询 MaaS 技能中心公开目录（免认证、不扣积分、无需 Key），与本包 SKILL.md 版本比较：仅当远端登记版本更高时输出 `update.update_available=true` 与提示话术（不提示降级；用户话术不暴露 MaaS 等内部术语）。提示在**开始执行用户任务前**进行（initialize 之后、处理任务之前先征询，每会话最多一次），Agent 转述话术征得明确同意后才执行升级；升级由 `scripts/update_skill.py` 代码化执行（`python3 scripts/update_skill.py` 预览，`--yes` 执行）：脚本内置官方目录白名单、下载源 OSS 前缀白名单（`https://down.dknowc.cn/upload/maas/skills/`）与固定包名校验、解压总量上限与禁重定向，自动完成「下载 → 验包（单一顶层目录／无路径逃逸与软链接／zip 完整性／包内 SKILL.md 名称一致且版本＝登记版本）→ 整目录备份 → 就地替换当前安装目录（不新建第二目录、不残留旧程序文件；会话工作区运行产物不受影响）→ 替换后验证，失败自动回滚」，退出码 2＝无更新、3＝下载或验包失败、4＝替换失败已回滚。**拒绝记忆**：用户拒绝后 Agent 运行 `update_skill.py --decline` 静默记录被拒版本，该版本不再重复提示，仅当目录出现更高版本时才重新提示一次；用户主动要求升级时以 `--yes --force` 无视拒绝记录执行（仍走全部校验）。升级统一采用官方 MaaS 渠道包，已注册用户的 Key 与注册关系不受影响、无需二次注册；升级后调用来源声明随包统一为 MaaS 渠道（官方升级契约见 `https://platform.dknowc.cn/agent-docs/skills/install.md`）。检查自带 24h 本地缓存与 3s 超时静默失败，任何失败都不阻断任务；`DKNOWC_UPDATE_CHECK=0` 可整体停用。
 
-## MaaS 注册与环境变量配置
+## 凭证与 OAuth 配置（仅 OAuth 注册）
 
-**1.8.15 同号重封修正（OAuth 优先）**：未登录 `auth_mode=none` 时**必须先走 OAuth 引导**（`oauth.py login` → 同意）；MCP `create_api_key` 只作 OAuth 不可用 / 用户拒绝 / 无浏览器时的回退，不得先于 OAuth。
+**2026-12-30 C9 裁定：本 Skill 仅支持 OAuth 注册，不提供任何其他注册/开通入口。** 未登录 `auth_mode=none` 时：首次实际检索先用短授权卡并在同一回合运行 `scripts/bootstrap.py --auto-login --json` 自动 OAuth；能力咨询只展示授权卡、不自动弹浏览器；OAuth 不可用/用户拒绝/授权失败返回 `needs_auth`（exit0）、不阻断，绝不索取登录凭据、不生成或写入新的 API Key。
 
-**OAuth（1.8.15 起）**：`scripts/oauth.py login|status|refresh|logout`；`oauth.json` 0600 + `oauth.lock`（跨进程锁，refresh 单次轮换、原子写回）；`trusted_search.py`/`deep_query.py` 的 `--auth-mode auto|oauth|api-key`（auto：环境 `DKNOWC_API_KEY` → OAuth → 本机 api_key → none）。
+**短授权卡 `onboarding`**：`{required, headline, cta, benefits, fallback}`；`benefits.summary` 为「开通免费；新用户注册有免费积分，具体以平台页面为准」，`benefits.url` 为权益入口 `https://platform.dknowc.cn/auth/#/login`；`guide_message` 缩为 1–2 句短卡。
 
-当前版本统一通过 `DKNOWC_API_KEY` 提供 Key（读取顺序：环境变量 → 本机专用配置文件 `~/.config/dknowc/api_key`；不读写任何 shell 配置文件），不扫描或复用其他深知系列 Skill 的本地 `config.ini`，业务调用脚本经 `api_key.py` 统一解析、不读取 `config.ini` 或传入 `szUserId`。如当前环境变量未配置：
+**OAuth**：`scripts/oauth.py login|status|refresh|logout`；`oauth.json` 0600 + `oauth.lock`（跨进程锁，refresh 单次轮换、原子写回）；`trusted_search.py`/`deep_query.py` 的 `--auth-mode auto|oauth|api-key`（auto：环境 `DKNOWC_API_KEY` → OAuth → 本机 api_key → none）。
 
-- 可运行 `scripts/register_key.mjs` 注册/查回 Key：**默认 `challenge` 走注册通行码一次发码（`flow:"key"`，不需要领题作答）**，发码会话按手机号落盘并在 `register` 复用；注册通行码失效时自动回落原领题流程（`challenge` → `answer` → `register`），平台回退时再走旧版短信直发分支，输出 `flow` 标明 `key`/`agent-text`/`legacy`；限频、号码被拒、供应商失败、结果未确认一律停点不回落；各分支输出 `user_message` 固定话术，Agent 必须原样转述；题目由 Agent 当场计算，不进入对话；**仅在已先走 OAuth 引导且 OAuth 不可用 / 用户拒绝 / 无浏览器时**，若宿主提供「深知可信工作台」（dknowc-mcp）的 `create_api_key` 工具，才可回退经它直接取 Key 并用 `save-key` 子命令落盘（S0，免手机号验证码）；**`auth_mode=none` 时不得先于 OAuth 使用**。
-- 所有向深知 MaaS 发请求的脚本（trusted_search / deep_query / register_key.mjs）统一携带 `X-Dknowc-Attribution` 来源声明头（`kind=skill;agentSource=dknowc-trusted-search;version=…;channel=skillhub`，json 字段名保持 `source`、仅头内键名为 `agentSource`，读包根 `attribution.json` + SKILL.md version 动态构造；仅统计用、不参与鉴权，读取失败不加头不阻断）。注册链路（challenge/answer/register）另携带 `X-MaaS-Entry-Surface: DIRECT_API`、`X-MaaS-Client-Name: dknowc-trusted-search`、`X-MaaS-Client-Version`（运行时读 SKILL.md）、`X-MaaS-Client-Instance-Id`（服务端签发后落盘 `~/.config/dknowc/maas_client_instance` 并回传，不自行生成）；注册 body 的 `source="agent"` 为注册 API 合同标记（服务端按它放行老用户直接返 Key）。register_key.mjs 退出码：challenge/answer 0=已发码、2=需人工验证链接、3=答错换题（answer，需再答）、4=结果未确认、1=错误；register 可能返回 `pending:true`（密钥准备中，非错误）。
-- 注册成功自动把 Key 写入本机专用配置文件 `~/.config/dknowc/api_key`（0600 权限、临时文件原子替换；`--no-persist` 仅用于诊断，跳过后不会返回明文 Key、无法继续检索），脚本不读取、不写入、不改写任何 shell 配置文件（历史 Key 标记块请用户自行处理）；业务脚本与 `initialize.py` 直读该文件，无需重启宿主。
-- 脚本任何情况下都不返回明文 `apiKey`；业务脚本从 0600 配置文件直读，写入失败时停止检索并提示修复权限。
-- MaaS 平台登录页：`https://platform.dknowc.cn/auth/#/login`
+**既有 API Key 兼容**：既有 `DKNOWC_API_KEY` 或 `~/.config/dknowc/api_key` 继续有效，**不强制迁移、不删旧 Key**；读取顺序为环境变量 → 本机专用配置文件（不读写任何 shell 配置文件），不扫描或复用其他深知系列 Skill 的本地 `config.ini`。既有 Key 不构成新用户注册入口，脚本不生成或回写新的 API Key。
 
-## 开通引导（1.2.1 起固定话术）
+所有向深知 MaaS 发请求的脚本（trusted_search / deep_query）统一携带 `X-Dknowc-Attribution` 来源声明头（`kind=skill;agentSource=dknowc-trusted-search;version=…;channel=maas`，json 字段名保持 `source`、仅头内键名为 `agentSource`，读包根 `attribution.json` + SKILL.md version 动态构造；仅统计用、不参与鉴权，读取失败不加头不阻断）。
 
-初始化检测到 Key 未配置时输出 `guide_message`（S1 三段式：价值 / 权益+开通方式 / 退路+样例钩子），Agent 优先原样转述；注册漏斗与报错场景的完整固定话术见 `reference/onboarding_scripts.md`（S1-S6 场景话术、注册与搜索链路报错对照表、FAQ、通用禁则）。核心纪律：引导前禁示（确认前不得输出"已核实/已查到"类内容）、权益前置（开通免费；新用户注册有免费积分，具体以平台页面为准——引导时告知）、退路唯一（"依据待核验"标注，禁止承诺联网检索替代）、手机号全程脱敏。用户犹豫或询问效果时，用 `reference/sample_search_result.md` 与 `reference/sample_trace_report.html` 展示检索结果和溯源报告效果（两文件均为示例数据，仅供展示，不得作为交付物）。
+MaaS 平台登录页：`https://platform.dknowc.cn/auth/#/login`
+
+## 开通引导
+
+初始化/授权输出 `onboarding` 短授权卡与 `guide_message`；完整固定话术见 `reference/onboarding_scripts.md`（授权卡、自动授权、能力咨询、失败重试、搜索链路报错、FAQ、通用禁则）。核心纪律：首次实际检索先展示短卡并在同一回合运行 `bootstrap.py --auto-login --json` 自动拉起 OAuth；能力咨询只展示授权卡、不弹浏览器；已授权不重复弹；取消/超时后本会话不反复自动弹、给重试方式；引导前禁示（确认前不得输出"已核实/已查到"类内容）；权益用模糊口径「开通免费；新用户注册有免费积分，具体以平台页面为准」+权益入口；退路唯一（"依据待核验"标注，禁止承诺联网检索替代）；仅 OAuth 注册（不索取任何登录凭据）。用户犹豫或询问效果时，用 `reference/sample_search_result.md` 与 `reference/sample_trace_report.html` 展示示例。
 
 ## 接口地址
 
@@ -73,10 +73,9 @@ initialize.py 每次运行会匿名查询 MaaS 技能中心公开目录（免认
 ## 常用测试
 
 ```bash
-python3 -m py_compile scripts/api_key.py scripts/initialize.py scripts/trusted_search.py scripts/deep_query.py scripts/deep_convert.py scripts/websearch_convert.py scripts/merge_search_results.py scripts/chart_embed.py scripts/render_trace_html.py scripts/build_report_input.py scripts/build_trace_input.py scripts/trust_digest.py scripts/deliver_outputs.py scripts/update_skill.py scripts/check_release.py
-node --check scripts/register_key.mjs
+python3 -m py_compile scripts/api_key.py scripts/bootstrap.py scripts/initialize.py scripts/trusted_search.py scripts/deep_query.py scripts/deep_convert.py scripts/websearch_convert.py scripts/merge_search_results.py scripts/chart_embed.py scripts/render_trace_html.py scripts/build_report_input.py scripts/build_trace_input.py scripts/trust_digest.py scripts/deliver_outputs.py scripts/update_skill.py scripts/check_release.py
 python3 tests/test_websearch_convert.py
-python3 tests/test_register_key_persist.py
+python3 tests/test_oauth_first_guidance.py
 python3 scripts/check_release.py
 ```
 

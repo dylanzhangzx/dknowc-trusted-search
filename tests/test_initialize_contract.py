@@ -81,9 +81,12 @@ def main() -> int:
     check("有 Key 场景：ready=true", payload["ready"] is True)
     check("有 Key 场景：search_ready=true", payload["search_ready"] is True)
     check("有 Key 场景：guide_message=null", payload["guide_message"] is None)
+    check("有 Key 场景：onboarding.required=false",
+          (payload.get("onboarding") or {}).get("required") is False, str(payload.get("onboarding")))
     check("gate_pass=true（语义＝脚本成功执行）", payload["gate_pass"] is True)
-    check("G-2 registration_ready 存在且为 bool", isinstance(payload.get("registration_ready"), bool),
-          str(payload.get("registration_ready")))
+    check("仅 OAuth 注册：registration_ready/register_script_present/node_available 已移除",
+          all(k not in payload for k in ("registration_ready", "register_script_present", "node_available", "env_message")),
+          str({k: payload.get(k) for k in ("registration_ready", "register_script_present", "node_available", "env_message")}))
 
     # —— 场景 B：无 Key（A 方案核心不变式：ready 仍为 true）——
     no_key = run(with_key=False)
@@ -95,6 +98,20 @@ def main() -> int:
           "api_key_missing" in nk["search_blocking_issues"] and nk["blocking_issues"] == [],
           f"{nk['search_blocking_issues']} / {nk['blocking_issues']}")
     check("无 Key：guide_message 非 null", isinstance(nk["guide_message"], str) and nk["guide_message"])
+    check("无 Key：guide_message 为短卡（1–2 句、无旧确认话术）",
+          len(nk["guide_message"]) <= 120 and "回我一句" not in nk["guide_message"]
+          and "还差一步：授权「深知可信知识服务」后即可开始" in nk["guide_message"])
+    check("无 Key：onboarding 统一 schema 齐全",
+          isinstance(nk.get("onboarding"), dict)
+          and nk["onboarding"].get("required") is True
+          and nk["onboarding"].get("headline") == "还差一步：授权「深知可信知识服务」后即可开始"
+          and nk["onboarding"].get("cta") == {"label": "立即授权", "action": "oauth_login"}
+          and nk["onboarding"].get("benefits") == {
+              "summary": "开通免费；新用户注册有免费积分，具体以平台页面为准",
+              "url": "https://platform.dknowc.cn/auth/#/login",
+          }
+          and nk["onboarding"].get("fallback") == "浏览器没有打开？可复制授权链接到浏览器打开，或稍后重试。",
+          str(nk.get("onboarding")))
     # 2026-12-15 起：闸门标记改走 stderr（stdout 只留 JSON，避免污染调用方解析）
     check("G-0 成功即打：search 不可用仍打标记", "[GATE-PASS] initialize" in no_key.stderr)
     check("标记文案为「执行完成」（与「成功即打」语义一致）",

@@ -293,6 +293,22 @@ def normalize_host_dest(dest: Path) -> Path:
     return dest
 
 
+def workspace_root_from_run_dir(path: Path) -> Path | None:
+    """当前目录位于 <会话工作区>/runs/<run>/… 内时，返回 <会话工作区> 根目录。
+
+    统一交付落点：agent 有时会在 run 子目录里执行交付命令，此前直接以 cwd 为
+    目标会把报告留在 runs/<子目录>/ 下，用户在根目录找不到产出物。
+    """
+    resolved = path.resolve()
+    parts = resolved.parts
+    for index in range(len(parts) - 1, 0, -1):
+        if parts[index] == "runs":
+            root = Path(*parts[:index])
+            if root.is_dir():
+                return root
+    return None
+
+
 def detect_dest(explicit_dest: str | None, host: str) -> tuple[Path | None, bool, str, bool, list[str]]:
     """探测交付目标目录。
 
@@ -354,9 +370,13 @@ def detect_dest(explicit_dest: str | None, host: str) -> tuple[Path | None, bool
 
     cwd = Path.cwd().resolve()
     if not in_skill_tree(cwd):
-        # 当前目录在 skill 目录树之外，视为宿主工作区；已有 outputs/ 子目录时对齐
-        dest = cwd / "outputs" if (cwd / "outputs").is_dir() else cwd
-        return dest, True, "cwd", False, []
+        # 当前目录在 skill 目录树之外，视为宿主工作区；已有 outputs/ 子目录时对齐。
+        # 若当前目录在 <工作区>/runs/<run>/ 内，统一交付到工作区根目录，避免产出物只留在 run 子目录。
+        ws_root = workspace_root_from_run_dir(cwd)
+        base = ws_root if ws_root is not None else cwd
+        dest = base / "outputs" if (base / "outputs").is_dir() else base
+        source = "cwd-workspace-root" if (ws_root is not None and ws_root != cwd) else "cwd"
+        return dest, True, source, False, []
 
     # 宿主身份未知：不复制；需要时由调用方显式传 --dest
     # （仅 WorkBuddy/豆包有明确工作区才自动复制，其余宿主不做猜测）

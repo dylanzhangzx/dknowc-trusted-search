@@ -7,6 +7,8 @@
 全部走本机 fake OAuth server（不起真实浏览器、不碰真实 oauth.json/api_key）。
 """
 import json
+import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -170,7 +172,21 @@ def main():
         p, j = run_init(e)
         check("初始 initialize auth_mode=none", j.get("auth_mode") == "none", str(j.get("auth_mode")))
         check("初始 search_ready=False", j.get("search_ready") is False)
-        check("guide 用新名称 + 先说明后请确认", "深知可信知识服务" in (j.get("guide_message") or "") and "回我一句「好」" in (j.get("guide_message") or "") and "oauth.py login" not in (j.get("guide_message") or ""))
+        check("guide 为短授权卡（新名称 + headline，无旧确认话术）",
+              "深知可信知识服务" in (j.get("guide_message") or "")
+              and "还差一步：授权" in (j.get("guide_message") or "")
+              and "回我一句「好」" not in (j.get("guide_message") or "")
+              and "oauth.py login" not in (j.get("guide_message") or ""),
+              str(j.get("guide_message")))
+        onboard = j.get("onboarding") or {}
+        check("onboarding required + 统一 schema",
+              onboard.get("required") is True
+              and onboard.get("headline") == "还差一步：授权「深知可信知识服务」后即可开始"
+              and onboard.get("cta") == {"label": "立即授权", "action": "oauth_login"}
+              and onboard.get("benefits", {}).get("summary") == "开通免费；新用户注册有免费积分，具体以平台页面为准"
+              and onboard.get("benefits", {}).get("url") == "https://platform.dknowc.cn/auth/#/login"
+              and onboard.get("fallback") == "浏览器没有打开？可复制授权链接到浏览器打开，或稍后重试。",
+              str(onboard))
         check("resolve_auth(auto)=none", auth.resolve_auth("auto").mode == "none")
 
         calls = []
@@ -270,6 +286,63 @@ def main():
         stt = json.loads(oauth.state_path().read_text())
         check("刷新后 refresh_token 已轮换落盘", stt.get("tokens", {}).get("refresh_token") == "rt-new-1")
         check("oauth.json 仍 600 且 JSON 完整", (oauth.state_path().stat().st_mode & 0o777) == 0o600)
+
+        print("== 7) DW-0583：access 过期但仍有 refresh → 仍算已登录 ==")
+        st = oauth.load_state()
+        st["tokens"]["expires_at"] = int(time.time()) - 82
+        oauth.save_state(st)
+        info = oauth.is_logged_in()
+        check("expires_at=now-82s + 有 refresh → logged_in=true", info.get("logged_in") is True, str(info))
+        check("DW-0583 fixture has_refresh=true", info.get("has_refresh") is True, str(info))
+        p, j = run_init(e)
+        check("过期+refresh → initialize auth_mode=oauth（不再误判 none）", j.get("auth_mode") == "oauth", str(j.get("auth_mode")))
+        check("过期+refresh → initialize search_ready=true", j.get("search_ready") is True, str(j.get("search_ready")))
+        check("过期+refresh → initialize oauth.logged_in=true", (j.get("oauth") or {}).get("logged_in") is True, str(j.get("oauth")))
+
+        st2 = oauth.load_state()
+        st2["tokens"].pop("refresh_token", None)
+        st2["tokens"]["expires_at"] = int(time.time()) - 82
+        oauth.save_state(st2)
+        info2 = oauth.is_logged_in()
+        check("expires_at=now-82s + 无 refresh → logged_in=false", info2.get("logged_in") is False, str(info2))
+        check("无 refresh has_refresh=false", info2.get("has_refresh") is False, str(info2))
+        p, j = run_init(e)
+        check("过期+无 refresh → initialize auth_mode=none", j.get("auth_mode") == "none", str(j.get("auth_mode")))
+        check("过期+无 refresh → initialize search_ready=false", j.get("search_ready") is False, str(j.get("search_ready")))
+
+        print("== 8) S11：OAuth token 写盘失败不输出明文凭据 ==")
+        with tempfile.TemporaryDirectory(prefix="oauth_s11_") as td2:
+            dk = Path(td2) / "dknowc"
+            dk.mkdir(parents=True)
+            (dk / "oauth.json").mkdir()  # 让 save_state 的 os.replace 失败（目标是目录）
+            os.environ["XDG_CONFIG_HOME"] = td2
+            os.environ["HOME"] = td2
+            os.environ["DKNOWC_OAUTH_BASE"] = fake.base
+            old_open_s11 = oauth.webbrowser.open
+            oauth.webbrowser.open = callback_opener([])
+            out_buf, err_buf = io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                    rc = oauth.main(["login"])
+            finally:
+                oauth.webbrowser.open = old_open_s11
+            visible = out_buf.getvalue() + err_buf.getvalue()
+            check("S11 OAuth token 写盘失败返回非 0", rc == 1, f"rc={rc}")
+            check("S11 输出不含 access/refresh token 明文或字段",
+                  all(tok not in visible for tok in ("at-code", "rt-code", "access_token", "refresh_token")),
+                  visible[:300])
+            check("S11 输出为 OAuth 失败错误（含路径与重试 OAuth 指引，不降级输出凭据）",
+                  "错误：" in visible and "oauth.json" in visible and "重新运行" in visible
+                  and "完成 OAuth 授权" in visible, visible[:400])
+
+        print("== 9) 复审裁定：oauth token 子命令已移除 ==")
+        token_proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "oauth.py"), "token"],
+            capture_output=True, text=True, timeout=30, env=e)
+        check("oauth token 不再是可用子命令（exit 2）", token_proc.returncode == 2, f"rc={token_proc.returncode}")
+        check("oauth token stdout 无主凭据", token_proc.stdout == "", token_proc.stdout[:200])
+        check("oauth token 报 invalid choice", "invalid choice" in token_proc.stderr and "token" in token_proc.stderr,
+              token_proc.stderr[:300])
 
     finally:
         oauth.webbrowser.open = old_open

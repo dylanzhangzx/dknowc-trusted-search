@@ -67,10 +67,10 @@ def user_message_for_error(status_code=None, quota_exhausted=False):
     if quota_exhausted:
         return f"检索调不动，很可能是积分用完了：到 {MAAS_PLATFORM_URL} 看一下积分。新用户注册有免费积分，具体以平台页面为准。"
     if status_code == 401:
-        return "访问密钥校验没通过（密钥可能已失效），我重新获取一下密钥；还不行的话需要重新验证手机号。"
+        return "访问密钥校验没通过（密钥可能已失效），我重新读取一下本地密钥；还不行的话请在浏览器重新完成 OAuth 授权：python3 scripts/oauth.py login。"
     if status_code == 403:
         return (f"当前密钥没有检索权限（可能类型不符或已变更）。到 {MAAS_PLATFORM_URL} 查看密钥权限，"
-                "或重新验证手机号获取新密钥。")
+                "或重新完成 OAuth 授权：python3 scripts/oauth.py login。")
     if status_code == 500:
         return "检索服务暂时异常，我稍后再试；持续异常的话先基于已有检索结果整理回答，关键依据标注'依据待核验'。"
     return "检索暂时没连上（网络波动），稍等我再试一次；持续失败的话先基于已有检索结果整理回答，关键依据标注'依据待核验'。"
@@ -460,8 +460,11 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="只打印请求参数，不发起请求")
     parser.add_argument("--json-only", action="store_true", help="仅输出原始 JSON")
     parser.add_argument("--auth-mode", choices=("auto", "oauth", "api-key"), default=None, help="鉴权模式：auto 默认（OAuth 优先，旧 api_key 回退）｜oauth 仅 OAuth｜api-key 仅 API Key")
-    parser.add_argument("--run", help="本次运行的独立目录（必须在 Skill 安装目录之外；重复运行自动另建）")
-    parser.add_argument("--output", "-o", help="搜索结果 JSON 文件名；相对名落在 --run 目录，配合 --json-only 使用")
+    parser.add_argument("--run", help="本次运行的独立目录（必须在 Skill 安装目录之外；重复运行自动另建）。"
+                                       "仅传 --run 而不传 --output 时只把结果打到 stdout、不在 run 目录落盘；"
+                                       "要落盘结果须配合 --json-only --output <文件名>；"
+                                       "完整 HTML 产出物需按 SKILL.md 走完整流程（build_trace_input → render_gate），本脚本不生成 HTML")
+    parser.add_argument("--output", "-o", help="搜索结果 JSON 文件名；相对名落在 --run 目录，配合 --json-only 使用（不传则只输出到 stdout）")
     parser.add_argument("--timeout", type=int, default=60, help="请求超时秒数")
     parser.add_argument("--timing", action="store_true", help="在 stderr 末尾输出一行耗时 JSON 摘要（不改 stdout）")
     args = parser.parse_args()
