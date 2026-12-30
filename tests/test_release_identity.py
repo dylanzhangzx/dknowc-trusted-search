@@ -86,6 +86,39 @@ def main():
     findings = with_root(badver, cr.check_product_identity)
     check("版本格式非法被拦截", any("version" in f for f in findings), str(findings))
 
+    # 5. !10 data URI logo 不误报；同一行剥离 data URI 后残留的高熵 token 仍被扫描
+    import contextlib
+    import io
+    scan = Path(tempfile.mkdtemp()).resolve()
+    (scan / "SKILL.md").write_text(
+        '---\nname: 深知可信搜索（法律、政策、标准）\ndescription: test\nversion: "1.9.2"\n---\n',
+        encoding="utf-8")
+    (scan / "CHANGE_log.md").write_text("## [1.9.2]\n", encoding="utf-8")
+    (scan / "scripts").mkdir()
+    data_uri = "data:image/png;base64," + ("A1" * 30)
+    (scan / "scripts" / "oauth.py").write_text(f'X = "{data_uri}"\n', encoding="utf-8")
+    old_root = cr.SKILL_ROOT
+    cr.SKILL_ROOT = scan
+    try:
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                cr.main()
+            check("内嵌 data:image logo 不误报", True)
+        except SystemExit:
+            check("内嵌 data:image logo 不误报", False, buf.getvalue()[:200])
+        (scan / "scripts" / "oauth.py").write_text(
+            f'X = "{data_uri}" + "{"B2" * 25}"\n', encoding="utf-8")
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                cr.main()
+            check("同一行剥离后残留高熵 token 仍被拦截", False, "未拦截")
+        except SystemExit:
+            check("同一行剥离后残留高熵 token 仍被拦截", "未登记的长随机串" in buf.getvalue(), buf.getvalue()[:200])
+    finally:
+        cr.SKILL_ROOT = old_root
+
     print(f"\n结果：{passed} 通过，{failed} 失败")
     return 0 if failed == 0 else 1
 

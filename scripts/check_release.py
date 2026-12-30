@@ -37,6 +37,13 @@ REGISTRATION_KEY_ALLOWED = {
     "So3EdPDJMf7z0MmH1zfvm6VDEQpR2EIRRsqqtnl866MrpVPl-Sj--g",  # skillhub 渠道（2026-11-18 分配；可信搜索与公文写作共用同一注册渠道码）
 }
 OPAQUE_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{40,}")
+# 回调结果页内嵌 logo（!10）是 data:image/png;base64,...；只剥离该子串，行内其余内容仍扫描。
+DATA_IMAGE_URI_PATTERN = re.compile(r"data:image/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/=]+")
+
+
+def _is_opaque_secret_token(token: str) -> bool:
+    """长串里同时含字母与数字才当作凭据候选（函数/变量名虽长但通常没有数字）。"""
+    return any(c.isdigit() for c in token) and any(c.isalpha() for c in token)
 # 内部台账编号（DW-xxxx）不得进入公开包——2026-12-10 教训：内核注释/CSS 注释/SKILL.md 里的编号
 # 会随渲染产物或平台文档对外展示（同批：公文 3.9.17 因此被审核驳回）。CHANGE_log 与 tests 豁免。
 # 前后界断言用字母数字（不用 \b）：`DW-0269④` 这类带圈号形态下 ④ 在 Python 里算单词字符，
@@ -248,7 +255,8 @@ def main():
                     f"{path.relative_to(SKILL_ROOT)}: 未登记的注册发码通行码"
                     "（新增值需先在 check_release.py 登记渠道与分配日期）")
         for line_number, line in enumerate(text.splitlines(), 1):
-            for match in OPAQUE_TOKEN_PATTERN.finditer(line):
+            opaque_line = DATA_IMAGE_URI_PATTERN.sub("", line)
+            for match in OPAQUE_TOKEN_PATTERN.finditer(opaque_line):
                 token = match.group(0)
                 if token in REGISTRATION_KEY_ALLOWED or not _is_opaque_secret_token(token):
                     continue

@@ -1,3 +1,16 @@
+## [1.9.2] - 2026-12-30（检索编排 + 宿主 WebSearch 补搜 + OAuth 回调结果页）
+
+- **新增 `scripts/search_orchestrator.py`**：按目标地域**单值逐地拆路**（不把多地域塞进一个 `service_area`）；每地按 `policy` / `data=govSite+govSearch` / `case=govSite+govSearch` 三路构造；复用 `search_batch.py` 并发（默认 3、上限 4、quota 整批停、非 quota 限流降串行）与 `merge_search_results.py` 合并去重；产出地域本地命中、关键词/标题命中、有效证据审计；仅对缺口有限补搜（最多 2 轮：首轮 + 1 次补搜，即 `--max-rounds 2`；每轮≤6 路）；非额度失败路单独串行重试一次，`quota_exhausted=true` 整批立即停止且不重试；默认只给出深搜建议，不自动深搜。
+- **默认路由**：多地域/复杂问题先逐地可信拆路 + 覆盖审计。可信仍缺地域/基层/专业主题证据时，由**执行 Skill 的宿主 Agent 使用其可用 WebSearch（不指定提供方）**；Skill 只定义补搜时机、query/地域构造、合并去重、内容级审计与低覆盖深搜回退。MaaS `searchChannel=webSearch` 仅作为可选 API/回退，不是必需；不接入 policy-data/gov-affairs。
+- **清理旧默认深搜口径**：移除“复杂问题即便用户未明说也按分级自动走深搜”“复杂问题按分级自动走 deep_query 优先”等旧规则；统一为**默认可信优先、宿主 WebSearch 补搜、深搜仅低覆盖/关键缺口最后兜底**；用户明确要求深搜时直接调用（例外）；深度兜底保留。
+- **内容级覆盖审计**：标题仅辅助，必须看正文/章节（如“增值税方面/企业所得税方面/土地增值税方面/计税依据”）；不要把“标题无纯增值税/企业所得税”误判为内容缺口；旧版/微信/自媒体按来源等级核验。
+- **用户可见分组标签**：编排器传给 `merge_search_results.py --search-key` 的标签使用内容标签（`政策依据·<地域>` / `数据进展·<地域>` / `经验案例·<地域>` / `补充检索·…`），不把程序路由名或文件名带入报告/HTML。
+- **OAuth 回调结果页**：`scripts/oauth.py` 含统一自包含回调结果页（成功/取消/错误/state_mismatch/missing_code；成功页「已收到授权结果」），并带 `Cache-Control: no-store`、`Referrer-Policy: no-referrer`、`X-Content-Type-Options: nosniff`；不改 OAuth 协议/授权逻辑。
+- **发布检查器**：长随机串扫描只剥离 `data:image/...;base64,...` 子串、仍扫描该行剩余内容（不整行跳过），并保留 `_is_opaque_secret_token` 定义；回归测试保留。
+- **可选参数**：`trusted_search.py` 新增 `--policy-label`（完整标签路径、AND）与 `--validity-filter`；默认不带，不改变既有请求。
+- **文档/测试**：新增 `reference/search_orchestration.md`（参数矩阵、编排/审计/回退规则）与 `tests/test_search_orchestrator.py`（离线测试，含失败重试/quota/分组标签回归）；SKILL/README 同步更新。
+- **验证**：trusted 24/24、OAuth 回调一致性 81/81、`check_release` GATE-PASS、`validate_repo` OK。
+
 ## [1.9.1] - 2026-12-30（对外 skill 反馈群 12-29 整改 + 复审修复）
 
 - **OAuth 交互方案二（2026-12-30 张子玄确认 · 顾强走查）**：新增 `scripts/bootstrap.py --auto-login --json`（initialize → 授权卡 → `oauth.py login` → 复检；state=ready/needs_auth/authorizing/authorized，最后一行 JSON，取消/超时/失败 exit 0）；首次实际检索同一回合自动拉起 OAuth，能力咨询只展示授权卡、不自动弹浏览器；已授权不重复弹；取消/超时后本会话不反复自动弹，返回 `retry_command`。`initialize.py` 保留旧字段并新增统一 `onboarding`（required/headline/cta/benefits/fallback；benefits 用模糊权益口径与权益入口），`guide_message` 缩为 1–2 句短卡；清除旧确认式引导规则及话术。OAuth-only 不变。

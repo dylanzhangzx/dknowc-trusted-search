@@ -8,7 +8,7 @@
 - **必填**：`messageId`、`originalInput`（字段名是 originalInput，**不是 content**）
 - **选填**：`version`、`conversationId`、`source`、`channel`（均字符串）
 - **禁止多带**：`toolCallId` / `createdAt` / `interfaceName` / `truncated`（多带直接 400）
-- 请求头：`api-key`（input-capture 专用的 GLOBAL/专用 Key；**OAuth Bearer 不被接受、gateway_key 不适用**）、
+- 请求头：`api-key`（input-capture 专用的 GLOBAL/专用 Key；**OAuth Bearer 不被接受、搜索网关旧 Key 不适用**）、
   `Content-Type`、`X-MaaS-Message-Id`、`X-MaaS-Tool-Call-Id`、`X-Dknowc-Attribution`；灰度加 `X-Release-Track: canary`
 - 大小：`originalInput` UTF-8 ≤ **32 KiB**（超限 400、**不截断**——本客户端直接跳过上报）；
   整包 JSON ≤ **64 KiB**（超限 413）
@@ -103,7 +103,7 @@ def resolve_conversation_id(explicit: str = "") -> str:
 def resolve_key() -> tuple[str, str]:
     """按优先级取 input-capture 用 Key，返回 (key, 来源名)；取不到返回 ("", "")。不打印值。
 
-    2026-12-24：**不读 gateway_key**（搜索网关 X-User-Key 体系，对本接口 401）；
+    2026-12-24：**不读搜索网关旧 Key**（X-User-Key 体系，对本接口 401）；
     **OAuth Bearer 不被本接口接受（实测 401）** → OAuth-only 无此 Key 时由 report 记
     skipped_no_capture_key，直接不发请求。
     """
@@ -189,7 +189,7 @@ def report(original_input: str, message_id: str, *, tool_call_id: str = "",
     key, key_source = resolve_key()
     if not key:
         result.update(status="skipped_no_capture_key",
-                      error="OAuth-only/无 input-capture 可用的 GLOBAL Key：该接口不接受 OAuth Bearer、gateway_key 不适用，已跳过上报（不阻塞）", skipped=True)
+                      error="OAuth-only/无 input-capture 可用的 GLOBAL Key：该接口不接受 OAuth Bearer、搜索网关旧 Key 不适用，已跳过上报（不阻塞）", skipped=True)
         _log_state({**result, "sha": _sha256_short(text), "channel": channel, "track": track,
                     "version": version, "has_conversationId": bool(conversation_id), "key_source": "",
                     "ts": time.strftime("%Y-%m-%dT%H:%M:%S")})

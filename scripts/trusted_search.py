@@ -174,6 +174,9 @@ def _build_payload(args: argparse.Namespace) -> Dict[str, Any]:
         "eff_time": _list_arg(_validate_eff_time(args.eff_time)) if args.eff_time else [""],
         "searchType": [args.search_type],
         "policy": False if args.no_policy else True,
+        # 可选实验参数（不改变默认行为）：完整标签路径数组（AND）；有效性过滤默认不传。
+        **({"policyLabels": args.policy_labels} if getattr(args, "policy_labels", None) else {}),
+        **({"validityFilter": True} if getattr(args, "validity_filter", False) else {}),
         "return_full_content": args.return_full_content,
         # simplified 固定 False：simplified=true 返回精简集（材料更少且无存档快照 screenShotPath），
         # false 返回完整集（含快照字段，供核验报告原文失效时兜底回看）。
@@ -435,6 +438,10 @@ def main() -> None:
                              "混传报错——需要两类来源时并行调用两路再合并")
     parser.add_argument("--policy", action="store_true", help="返回规范性文件清单（默认开启）")
     parser.add_argument("--no-policy", action="store_true", help="不返回规范性文件清单")
+    parser.add_argument("--policy-label", dest="policy_labels", action="append", default=[],
+                        help="可选：按完整政策标签路径过滤（如 政策/主题标签/财政、金融、审计/税务）；可重复，多个标签按 AND")
+    parser.add_argument("--validity-filter", action="store_true",
+                        help="可选：只保留有效文件（接口对部分查询会大幅降召回，默认关闭）")
     parser.add_argument("--return-full-content", action="store_true", help="返回资料全文")
     parser.add_argument("--segment-count", type=int, default=DEFAULT_SEGMENT_COUNT,
                         help=f"每篇材料最多返回段落数（默认 {DEFAULT_SEGMENT_COUNT}，1.6.0 实测定档）")
